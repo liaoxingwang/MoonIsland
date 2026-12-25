@@ -724,3 +724,12 @@ Press the keys now, Esc cancels	今キーを押してください。Esc でキ�
 Scroll slowly, Enter finishes, Esc cancels	ゆっくりスクロールしてください。Enter で終了、Esc でキャンセル
 Stitched {} px	{} px を結合済み
 The screen can't be read right now — is the PC locked?	今は画面を読み取れません — PC がロックされていますか？
+Pin to desktop	デスクトップに固定
+Record screen	画面を録画
+Stop recording	録画を停止
+Recording saved	録画を保存しました
+Couldn't record	録画できませんでした
+Take one first	先にスクリーンショットを撮る
+Calculator	電卓
+More tools	その他のツール
+Back	戻る

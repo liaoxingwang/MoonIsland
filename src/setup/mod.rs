@@ -77,7 +77,7 @@ pub fn run(job: Job) -> i32 {
     match done {
         Ok(()) => 0,
         Err(e) => {
-            log::debug(&format!("setup: {e}"));
+            log::error(&format!("setup: {e}"));
             1
         }
     }

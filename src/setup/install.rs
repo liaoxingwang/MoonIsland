@@ -11,7 +11,7 @@ use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, WAIT_OBJECT_0, WPARA
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IPersistFile};
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_DWORD, REG_SZ, RRF_RT_REG_SZ, RegDeleteTreeW, RegGetValueW, RegSetKeyValueW};
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject};
-use windows::Win32::UI::Shell::{FOLDERID_LocalAppData, FOLDERID_Programs, IShellLinkW, IsUserAnAdmin, KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellLink};
+use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_LocalAppData, FOLDERID_Programs, IShellLinkW, IsUserAnAdmin, KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellLink};
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId, PostMessageW};
 use windows::core::{GUID, HSTRING, Interface, PCWSTR, w};
 
@@ -164,6 +164,9 @@ pub fn install(dir: &Path, notifications: bool) -> Result<Option<Outcome>, Strin
     if let Err(e) = shortcut(dir) {
         log::debug(&format!("setup: no shortcut: {e}"));
     }
+    if let Err(e) = desktop_shortcut(dir) {
+        log::debug(&format!("setup: no desktop shortcut: {e}"));
+    }
     let known = notifications.then(|| identity::register(dir, true));
     start(dir)?;
     Ok(known)
@@ -244,6 +247,24 @@ fn shortcut(dir: &Path) -> windows::core::Result<()> {
     }
 }
 
+fn desktop_shortcut_file() -> Option<PathBuf> {
+    known(&FOLDERID_Desktop).map(|d| d.join("月亮岛.lnk"))
+}
+
+/// On the desktop, launching the app itself with its own icon.
+fn desktop_shortcut(dir: &Path) -> windows::core::Result<()> {
+    let Some(file) = desktop_shortcut_file() else { return Ok(()) };
+    let exe = dir.join(EXE);
+    unsafe {
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+        link.SetPath(&HSTRING::from(exe.as_path()))?;
+        link.SetWorkingDirectory(&HSTRING::from(dir))?;
+        link.SetIconLocation(&HSTRING::from(exe.as_path()), 0)?;
+        link.SetDescription(&HSTRING::from(tr("Dynamic Island and dock")))?;
+        link.cast::<IPersistFile>()?.Save(&HSTRING::from(file.as_path()), true)
+    }
+}
+
 /// Started in the folder that is to go: a copy outside of it does the rest.
 /// It stays in the folder for temporary files, which Windows clears.
 pub fn leave_and_uninstall() -> Result<(), String> {
@@ -276,6 +297,9 @@ pub fn uninstall(dir: &Path, data: bool) -> Result<(), String> {
         log::debug(&format!("setup: {e}"));
     }
     if let Some(link) = shortcut_file() {
+        let _ = std::fs::remove_file(link);
+    }
+    if let Some(link) = desktop_shortcut_file() {
         let _ = std::fs::remove_file(link);
     }
     remove_files(dir, data).map_err(|e| trf("Some files are still in use: {}", &[&e]))?;

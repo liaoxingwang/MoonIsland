@@ -350,9 +350,12 @@ impl Panel for NotifPanel {
             NotifAction::SetUp => {
                 self.access = Access::SettingUp;
                 let tx = ctx.tx.clone();
+                crate::log::debug("notifications: setup pressed");
                 crate::net::spawn("identity", move || {
                     let exe = std::env::current_exe().unwrap_or_default();
-                    tx.send(AppEvent::Identity(identity::register(exe.parent().unwrap_or(&exe), true)));
+                    let dir = exe.parent().unwrap_or(&exe);
+                    crate::log::debug(&format!("notifications: identity exe={}", exe.display()));
+                    tx.send(AppEvent::Identity(identity::register(dir, true)));
                 });
             }
             NotifAction::DismissAll => {

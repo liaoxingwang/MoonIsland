@@ -6,10 +6,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 
+use super::calculator::{Calculator, Key};
 use super::capture::{self, SHOWN};
 use super::convert::{self, Kind, Outcome, To};
 use super::documents::{self, Engine};
-use super::{News, choose, libre};
+use super::{News, choose, libre, pin, record};
 use crate::config::Rgba;
 use crate::controls::system;
 use crate::events::AppEvent;
@@ -36,18 +37,26 @@ const BUTTON_ALPHA: u8 = 0x1C;
 
 const GLYPH_AREA: char = '\u{EF20}';
 const GLYPH_SCREEN: char = '\u{E7F4}';
+const GLYPH_PIN: char = '\u{E718}';
+pub const GLYPH_RECORD: char = '\u{E714}';
 const GLYPH_FOLDER: char = '\u{E838}';
 const GLYPH_FILES: char = '\u{E896}';
 const GLYPH_CLOSE: char = '\u{E711}';
 const GLYPH_DONE: char = '\u{E73E}';
 pub const GLYPH_SHOT: char = '\u{E722}';
 pub const GLYPH_TROUBLE: char = '\u{E783}';
+const GLYPH_CALC: char = '\u{E9B9}';
+const GLYPH_TOOLS: char = '\u{E713}';
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ToolAction {
     /// A screenshot of an area or window, or of the whole screen.
     Area,
     Screen,
+    /// Pin the newest screenshot to the desktop.
+    Pin,
+    /// Start or stop a screen recording.
+    Record,
     OpenShot(usize),
     /// The folder the screenshots are in.
     Folder,
@@ -61,6 +70,22 @@ pub enum ToolAction {
     Clear,
     /// Where to get LibreOffice.
     GetLibre,
+    /// Open the calculator view.
+    Calc,
+    /// A calculator key.
+    CalcKey(Key),
+    /// Open the other useful tools.
+    MoreTools,
+    /// Back to the main Tools view.
+    Back,
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+enum View {
+    #[default]
+    Home,
+    Calc,
+    Tools,
 }
 
 /// Where the converter is.
@@ -86,6 +111,8 @@ pub struct ToolsPanel {
     trouble: Option<String>,
     jobs: u64,
     popups: Vec<PopupKind>,
+    view: View,
+    calc: Calculator,
 }
 
 fn faint(c: Rgba, a: u8) -> Rgba {
@@ -206,7 +233,14 @@ impl ToolsPanel {
         let w = (inner.w - GAP) / 2.0;
         button(p, RectF { x: inner.x, y, w, h: BUTTON_H }, Some(GLYPH_AREA), tr("Area"), ToolAction::Area, hits);
         button(p, RectF { x: inner.x + w + GAP, y, w, h: BUTTON_H }, Some(GLYPH_SCREEN), tr("Screen"), ToolAction::Screen, hits);
-        let row = RectF { y: y + BUTTON_H + 10.0, h: inner.y + inner.h - y - BUTTON_H - 10.0, ..inner };
+        let y2 = y + BUTTON_H + 6.0;
+        button(p, RectF { x: inner.x, y: y2, w, h: BUTTON_H }, Some(GLYPH_PIN), tr("Pin to desktop"), ToolAction::Pin, hits);
+        let label = if record::recording() { tr("Stop recording") } else { tr("Record screen") };
+        button(p, RectF { x: inner.x + w + GAP, y: y2, w, h: BUTTON_H }, Some(GLYPH_RECORD), label, ToolAction::Record, hits);
+        let y3 = y2 + BUTTON_H + 6.0;
+        button(p, RectF { x: inner.x, y: y3, w, h: BUTTON_H }, Some(GLYPH_CALC), tr("Calculator"), ToolAction::Calc, hits);
+        button(p, RectF { x: inner.x + w + GAP, y: y3, w, h: BUTTON_H }, Some(GLYPH_TOOLS), tr("More tools"), ToolAction::MoreTools, hits);
+        let row = RectF { y: y3 + BUTTON_H + 10.0, h: (inner.y + inner.h - y3 - BUTTON_H - 10.0).max(0.0), ..inner };
         if self.shots.is_empty() {
             let st = TextStyle { size: 12.0, align: Align::Center, ..st };
             p.text(tr("The last ones show here"), row, &st);
@@ -280,6 +314,69 @@ impl ToolsPanel {
             }
         }
     }
+
+    fn draw_calc(&mut self, p: &mut Painter, area: RectF, hits: &mut Vec<HitRegion>) {
+        let theme = p.theme.clone();
+        head(p, area, tr("Calculator"));
+        corner(p, area, GLYPH_CLOSE, 11.0, ToolAction::Back, hits);
+        let inner = area.inset(PAD);
+        let top = inner.y + HEAD + 8.0;
+        let display = RectF { y: top, h: 52.0, ..inner };
+        p.round_rect(display, 10.0, faint(theme.text, TILE_ALPHA));
+        let expr = self.calc.expression();
+        let answer = self.calc.result();
+        let small = TextStyle { size: 12.5, color: theme.subtext, align: Align::Right, ..TextStyle::default() };
+        let big = TextStyle { size: 21.0, weight: 700, color: theme.text, align: Align::Right, ..TextStyle::default() };
+        p.text(if expr.is_empty() { "0" } else { expr }, RectF { x: display.x + 10.0, y: display.y + 5.0, w: display.w - 20.0, h: 18.0 }, &small);
+        p.text(answer.as_deref().unwrap_or(""), RectF { x: display.x + 10.0, y: display.y + 24.0, w: display.w - 20.0, h: 24.0 }, &big);
+        const KEYS: [[Key; 4]; 5] = [
+            [Key::Clear, Key::Back, Key::Percent, Key::Divide],
+            [Key::Seven, Key::Eight, Key::Nine, Key::Multiply],
+            [Key::Four, Key::Five, Key::Six, Key::Minus],
+            [Key::One, Key::Two, Key::Three, Key::Plus],
+            [Key::Zero, Key::Dot, Key::Equals, Key::Equals],
+        ];
+        let gap = 6.0;
+        let grid_y = top + 62.0;
+        let cell_h = ((inner.y + inner.h - grid_y - 4.0 - gap * 4.0) / 5.0).max(28.0);
+        let cell_w = (inner.w - gap * 3.0) / 4.0;
+        for (r, row) in KEYS.iter().enumerate() {
+            for (c, key) in row.iter().enumerate() {
+                let cell = RectF { x: inner.x + c as f32 * (cell_w + gap), y: grid_y + r as f32 * (cell_h + gap), w: cell_w, h: cell_h };
+                button(p, cell, None, key.label(), ToolAction::CalcKey(*key), hits);
+            }
+        }
+    }
+
+    fn draw_tools(&mut self, p: &mut Painter, area: RectF, hits: &mut Vec<HitRegion>) {
+        let theme = p.theme.clone();
+        head(p, area, tr("More tools"));
+        corner(p, area, GLYPH_CLOSE, 11.0, ToolAction::Back, hits);
+        let inner = area.inset(PAD);
+        let top = inner.y + HEAD + 8.0;
+        let items: [(PanelId, &str); 6] = [
+            (PanelId::Notes, tr("Notes")),
+            (PanelId::Clipboard, tr("Clipboard")),
+            (PanelId::TaskMgr, tr("Task Manager")),
+            (PanelId::ScreenTime, tr("Screen time")),
+            (PanelId::Calendar, tr("Calendar")),
+            (PanelId::Search, tr("Search")),
+        ];
+        let gap = 8.0;
+        let w = (inner.w - gap) / 2.0;
+        let h = BUTTON_H;
+        let st = TextStyle { size: 12.5, weight: 600, color: theme.text, align: Align::Center, ..TextStyle::default() };
+        for (i, (id, label)) in items.iter().enumerate() {
+            let r = (i / 2) as f32;
+            let c = (i % 2) as f32;
+            let cell = RectF { x: inner.x + c * (w + gap), y: top + r * (h + gap), w, h };
+            p.round_rect(cell, h / 2.0, faint(theme.text, BUTTON_ALPHA));
+            p.text(label, cell, &st);
+            hits.push(HitRegion { rect: cell, action: Action::SelectTab(*id), drag: false });
+        }
+        button(p, RectF { x: inner.x, y: top + 3.0 * (h + gap), w, h }, None, tr("Calculator"), ToolAction::Calc, hits);
+        button(p, RectF { x: inner.x + w + gap, y: top + 3.0 * (h + gap), w, h }, None, tr("Back"), ToolAction::Back, hits);
+    }
 }
 
 /// A picture in the middle of `r`, whole.
@@ -347,8 +444,14 @@ impl Panel for ToolsPanel {
     }
 
     fn draw(&mut self, p: &mut Painter, area: RectF, hits: &mut Vec<HitRegion>) {
-        self.draw_shots(p, RectF { w: SHOT_W, ..area }, hits);
-        self.draw_convert(p, RectF { x: area.x + SHOT_W + GAP, w: area.w - SHOT_W - GAP, ..area }, hits);
+        match self.view {
+            View::Home => {
+                self.draw_shots(p, RectF { w: SHOT_W, ..area }, hits);
+                self.draw_convert(p, RectF { x: area.x + SHOT_W + GAP, w: area.w - SHOT_W - GAP, ..area }, hits);
+            }
+            View::Calc => self.draw_calc(p, area, hits),
+            View::Tools => self.draw_tools(p, area, hits),
+        }
     }
 
     fn on_action(&mut self, a: &Action, ctx: &mut Ctx) -> bool {
@@ -356,6 +459,21 @@ impl Panel for ToolsPanel {
         match a {
             ToolAction::Area => ctx.tx.send(AppEvent::Screenshot { whole: false }),
             ToolAction::Screen => ctx.tx.send(AppEvent::Screenshot { whole: true }),
+            ToolAction::Pin => {
+                if let Some((file, ..)) = self.shots.first() {
+                    log::debug(&format!("pin: {}", file.display()));
+                    pin::pin_file(file.clone());
+                } else {
+                    self.popups.push(PopupKind::Note { glyph: GLYPH_TROUBLE, title: tr("No screenshot").into(), detail: tr("Take one first").into() });
+                }
+            }
+            ToolAction::Record => {
+                if let Err(e) = record::toggle(ctx.tx.clone()) {
+                    log::error(&format!("record: {e}"));
+                    self.popups.push(PopupKind::Note { glyph: GLYPH_TROUBLE, title: tr("Couldn't record").into(), detail: e.into() });
+                }
+                return true;
+            }
             ToolAction::OpenShot(i) => {
                 if let Some((file, ..)) = self.shots.get(*i) {
                     system::open(&file.to_string_lossy());
@@ -388,8 +506,32 @@ impl Panel for ToolsPanel {
                 self.work = Work::Empty;
                 self.trouble = None;
             }
+            ToolAction::Calc => {
+                self.view = View::Calc;
+                return true;
+            }
+            ToolAction::MoreTools => {
+                self.view = View::Tools;
+                return true;
+            }
+            ToolAction::Back => {
+                self.view = View::Home;
+                return true;
+            }
+            ToolAction::CalcKey(key) => {
+                self.calc.press(*key);
+                return true;
+            }
         }
         true
+    }
+
+    fn on_char(&mut self, c: char, _ctx: &mut Ctx) -> bool {
+        if self.view == View::Calc {
+            self.calc.type_char(c)
+        } else {
+            false
+        }
     }
 
     fn on_event(&mut self, e: &AppEvent, ctx: &mut Ctx) -> bool {
@@ -413,6 +555,7 @@ impl Panel for ToolsPanel {
             }
             News::Progress { job, part } => self.on_progress(*job, *part),
             News::Converted { job, outcome } => self.on_converted(*job, outcome),
+            News::Record(_) => false,
         }
     }
 

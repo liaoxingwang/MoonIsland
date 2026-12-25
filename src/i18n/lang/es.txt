@@ -724,3 +724,12 @@ Press the keys now, Esc cancels	Pulsa las teclas ahora, Esc cancela
 Scroll slowly, Enter finishes, Esc cancels	Desplázate despacio, Enter termina, Esc cancela
 Stitched {} px	{} px cosidos
 The screen can't be read right now — is the PC locked?	Ahora no se puede leer la pantalla — ¿el PC está bloqueado?
+Pin to desktop	Fijar al escritorio
+Record screen	Grabar pantalla
+Stop recording	Detener grabación
+Recording saved	Grabación guardada
+Couldn't record	No se pudo grabar
+Take one first	Toma una primero
+Calculator	Calculadora
+More tools	Más herramientas
+Back	Atrás

@@ -724,3 +724,12 @@ Press the keys now, Esc cancels	Nhấn phím ngay, Esc để hủy
 Scroll slowly, Enter finishes, Esc cancels	Cuộn chậm, Enter hoàn tất, Esc hủy
 Stitched {} px	Đã ghép {} px
 The screen can't be read right now — is the PC locked?	Hiện không đọc được màn hình — PC có bị khóa không?
+Pin to desktop	Ghim vào màn hình nền
+Record screen	Ghi màn hình
+Stop recording	Dừng ghi
+Recording saved	Đã lưu bản ghi
+Couldn't record	Không thể ghi
+Take one first	Chụp một ảnh trước
+Calculator	Máy tính
+More tools	Thêm công cụ
+Back	Quay lại

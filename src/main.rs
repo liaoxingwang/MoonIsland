@@ -51,8 +51,9 @@ use windows::System::DispatcherQueueController;
 use windows::core::{Result, w};
 
 fn main() {
+    log::install_panic_hook();
     if let Err(e) = run() {
-        log::debug(&format!("fatal: {e}"));
+        log::error(&format!("fatal: {e}"));
         std::process::exit(1);
     }
 }

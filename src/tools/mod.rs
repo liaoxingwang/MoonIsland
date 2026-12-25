@@ -1,5 +1,6 @@
 //! The Tools tab: screenshots, and files into other formats.
 
+pub mod calculator;
 pub mod capture;
 pub mod choose;
 pub mod convert;
@@ -11,6 +12,8 @@ pub mod pages;
 pub mod panel;
 pub mod pdf;
 pub mod picker;
+pub mod pin;
+pub mod record;
 pub mod shot_editor;
 pub mod stitch;
 
@@ -30,4 +33,6 @@ pub enum News {
     /// How far job number `job` is (0..=1).
     Progress { job: u64, part: f32 },
     Converted { job: u64, outcome: convert::Outcome },
+    /// A screen recording finished (or why it couldn't be saved).
+    Record(Result<std::path::PathBuf, String>),
 }

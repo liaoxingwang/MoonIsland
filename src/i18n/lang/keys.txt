@@ -38,6 +38,7 @@ Aurora
 Auto
 Auto-hide
 Automatic
+Back
 Background
 Battery opens
 Behaviour
@@ -52,6 +53,7 @@ Brightness can't be changed on this screen
 Built-in screen
 Busy
 CPU
+Calculator
 Calendar
 Calm
 Camera
@@ -109,6 +111,7 @@ Copy the link, then press Paste link.
 Copy “Secret address in iCal format”, then press Paste link.
 Couldn't be opened
 Couldn't keep a copy of your own wallpaper, so nothing was changed
+Couldn't record
 Couldn't save the picture
 Couldn't save the picture: {}
 Counts an app's new notifications on its icon
@@ -294,6 +297,7 @@ More accessibility settings
 More apps
 More display settings
 More files
+More tools
 Mostly clear
 Mouse
 Move
@@ -408,6 +412,7 @@ Paused
 Permission wasn't given
 Photos
 Pick an area or a window, from any app
+Pin to desktop
 Pin to taskbar
 Pinned
 Pinned items are always kept
@@ -434,6 +439,8 @@ RAM
 Rain
 Ready to paste; each one is saved in your Screenshots folder too
 Recent
+Record screen
+Recording saved
 Recovery
 Reminder
 Remote Desktop
@@ -505,11 +512,13 @@ Startup, updates and where the island shows
 Sticky keys
 Sticky keys aren't available
 Stitched {} px
+Stop recording
 Stopped; the rest wasn't converted
 Storage
 Support MoonIsland
 Synced lyrics
 Tabs
+Take one first
 Task Manager
 Task Manager order
 Task Manager rows

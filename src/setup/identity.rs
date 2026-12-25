@@ -135,13 +135,21 @@ fn as_admin(arg: &str) -> Outcome {
     };
     unsafe {
         if let Err(e) = ShellExecuteExW(&mut info) {
-            return if e.code() == ERROR_CANCELLED.to_hresult() { Outcome::Declined } else { Outcome::Failed(e.message().to_string()) };
+            let outcome = if e.code() == ERROR_CANCELLED.to_hresult() { Outcome::Declined } else { Outcome::Failed(e.message().to_string()) };
+            log::error(&format!("identity: elevation declined or failed: {outcome:?}"));
+            return outcome;
         }
         WaitForSingleObject(info.hProcess, INFINITE);
         let mut code = 1;
         let _ = GetExitCodeProcess(info.hProcess, &mut code);
         let _ = CloseHandle(info.hProcess);
-        if code == 0 { Outcome::Done } else { Outcome::Failed(crate::i18n::tr("Windows didn't take the certificate").into()) }
+        if code == 0 {
+            log::debug("identity: certificate trusted by administrator");
+            Outcome::Done
+        } else {
+            log::error(&format!("identity: certificate trust exited with code {code}"));
+            Outcome::Failed(crate::i18n::tr("Windows didn't take the certificate").into())
+        }
     }
 }
 
@@ -164,14 +172,20 @@ fn same_folder(a: &str, b: &str) -> bool {
 
 fn add(dir: &Path) -> Result<()> {
     for p in registered() {
-        PackageManager::new()?.RemovePackageAsync(&p.Id()?.FullName()?)?.join()?;
+        let name = p.Id().and_then(|i| i.FullName());
+        log::debug(&format!("identity: removing old package {name:?}"));
+        if let Ok(name) = name {
+            PackageManager::new()?.RemovePackageAsync(&name)?.join()?;
+        }
     }
     let file = std::env::temp_dir().join(format!("MoonIsland-{}.msix", std::process::id()));
     std::fs::write(&file, PACKAGE).map_err(|e| Error::new(HRESULT(-1), e.to_string()))?;
     let uri = |p: &Path| Uri::CreateUri(&HSTRING::from(crate::tools::libre::address(p)));
     let done = (|| {
+        let external = uri(dir)?;
+        log::debug(&format!("identity: external uri = {}", external.ToString()?.to_string_lossy()));
         let how = AddPackageOptions::new()?;
-        how.SetExternalLocationUri(&uri(dir)?)?;
+        how.SetExternalLocationUri(&external)?;
         let r = PackageManager::new()?.AddPackageByUriAsync(&uri(&file)?, &how)?.join()?;
         if r.IsRegistered()? { Ok(()) } else { Err(Error::new(r.ExtendedErrorCode()?, r.ErrorText()?.to_string_lossy())) }
     })();
@@ -182,7 +196,14 @@ fn add(dir: &Path) -> Result<()> {
 /// Gives the exe in `dir` its identity; it counts from its next start on.
 /// `ask`: an administrator may be asked for.
 pub fn register(dir: &Path, ask: bool) -> Outcome {
-    if crate::store::STORE || registered().iter().any(|p| is_current(p, dir)) {
+    let found = registered();
+    log::debug(&format!("identity: register dir={} ask={ask} packages={} trusted={}", dir.display(), found.len(), trusted()));
+    for p in &found {
+        let version = p.Id().and_then(|i| i.Version()).map(|v| (v.Major, v.Minor, v.Build, v.Revision));
+        let at = p.EffectiveExternalPath().map(|s| s.to_string_lossy());
+        log::debug(&format!("identity: package version={version:?} external={at:?} match={}", is_current(p, dir)));
+    }
+    if crate::store::STORE || found.iter().any(|p| is_current(p, dir)) {
         return Outcome::Done;
     }
     if !trusted() {
@@ -193,9 +214,12 @@ pub fn register(dir: &Path, ask: bool) -> Outcome {
         }
     }
     match add(dir) {
-        Ok(()) => Outcome::Done,
+        Ok(()) => {
+            log::debug("identity: sparse package registered");
+            Outcome::Done
+        }
         Err(e) => {
-            log::debug(&format!("identity: {e}"));
+            log::error(&format!("identity: add failed: {e}"));
             Outcome::Failed(e.message().to_string())
         }
     }

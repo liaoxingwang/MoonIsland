@@ -724,3 +724,12 @@ Press the keys now, Esc cancels	Şimdi tuşlara basın, Esc iptal eder
 Scroll slowly, Enter finishes, Esc cancels	Yavaş kaydırın, Enter bitirir, Esc iptal eder
 Stitched {} px	{} px birleştirildi
 The screen can't be read right now — is the PC locked?	Ekran şu anda okunamıyor — PC kilitli mi?
+Pin to desktop	Masaüstüne sabitle
+Record screen	Ekranı kaydet
+Stop recording	Kaydı durdur
+Recording saved	Kayıt kaydedildi
+Couldn't record	Kaydedilemedi
+Take one first	Önce bir ekran görüntüsü alın
+Calculator	Hesap makinesi
+More tools	Diğer araçlar
+Back	Geri

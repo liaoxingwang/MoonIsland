@@ -24,10 +24,13 @@ pub const PAGE: &str = "https://github.com/liaoxingwang/MoonIsland";
 pub const SPONSOR: &str = "https://github.com/liaoxingwang/MoonIsland";
 /// Where the newest release keeps its files. Set while building to try
 /// updates without a live feed.
+const GITHUB_LATEST: &str = "https://github.com/liaoxingwang/MoonIsland/releases/latest/download/";
 const FEED: &str = match option_env!("MOONISLAND_FEED") {
     Some(f) => f,
-    None => "https://github.com/liaoxingwang/MoonIsland/releases/latest/download/",
+    None => GITHUB_LATEST,
 };
+/// Fallback for networks where GitHub's release-assets host is unreachable.
+const MIRROR: &str = "https://gh-proxy.com/https://github.com/liaoxingwang/MoonIsland/releases/latest/download/";
 const SETUP: &str = "MoonIsland-Setup.exe";
 const EVERY: Duration = Duration::from_secs(10 * 60);
 /// After signing in, the network takes a moment.
@@ -137,10 +140,41 @@ fn fetched(offer: &Offer) -> Option<Vec<u8>> {
     std::fs::read(folder().join(SETUP)).ok().filter(|f| offer.matches(f))
 }
 
+/// Sources to try, in order: the release itself, then a mirror if needed.
+fn feeds() -> Vec<&'static str> {
+    if FEED == GITHUB_LATEST { vec![FEED, MIRROR] } else { vec![FEED] }
+}
+
+fn fetch_json(net: &Net, name: &str) -> Result<serde_json::Value, String> {
+    let mut last = "no release to be found".to_string();
+    for feed in feeds() {
+        let url = format!("{feed}{name}");
+        match net.json(&url) {
+            Ok(Some(v)) => return Ok(v),
+            Ok(None) => last = format!("{url}: not found"),
+            Err(e) => last = format!("{url}: {e}"),
+        }
+    }
+    Err(last)
+}
+
+fn fetch_bytes(net: &Net, name: &str) -> Result<Vec<u8>, String> {
+    let mut last = "the release has no setup".to_string();
+    for feed in feeds() {
+        let url = format!("{feed}{name}");
+        match net.bytes(&url) {
+            Ok(Some(v)) => return Ok(v),
+            Ok(None) => last = format!("{url}: not found"),
+            Err(e) => last = format!("{url}: {e}"),
+        }
+    }
+    Err(last)
+}
+
 /// Looks at the newest release, and fetches its setup if it is newer.
 fn look(ready: &Option<Offer>) -> Result<Status, String> {
     let net = Net::new().map_err(|e| e.to_string())?;
-    let json = net.json(&format!("{FEED}update.json")).map_err(|e| e.to_string())?.ok_or("no release to be found")?;
+    let json = fetch_json(&net, "update.json")?;
     let offer = match offer::read(json, offer::current()) {
         Found::Latest => return Ok(Status::Latest),
         Found::Refused => return Err("the release isn't signed by the project".into()),
@@ -149,7 +183,7 @@ fn look(ready: &Option<Offer>) -> Result<Status, String> {
     if ready.as_ref() == Some(&offer) && fetched(&offer).is_some() {
         return Ok(Status::Ready(offer));
     }
-    let file = net.bytes(&format!("{FEED}{SETUP}")).map_err(|e| e.to_string())?.ok_or("the release has no setup")?;
+    let file = fetch_bytes(&net, SETUP)?;
     if !offer.matches(&file) {
         return Err("the setup isn't the one the release speaks of".into());
     }

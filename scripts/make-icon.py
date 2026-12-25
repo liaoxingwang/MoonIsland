@@ -1,8 +1,8 @@
-# Draws the 月亮岛 (MoonIsland) icon: a deep aurora-ink rounded tile with a
-# luminous violet crescent moon above a cyan island arc, and a dark island pill
-# near the top with a cyan light at its right end.
-# Writes res/moonisland.ico (every size Windows asks for, each drawn on its own
-# so small ones stay crisp) and the package logos.
+# Draws the 月亮岛 (MoonIsland) icon: a deep aurora-ink rounded tile with the
+# dark Dynamic Island pill, two glowing cyan indicator dots, and a refined
+# violet-to-cyan crescent moon. No horizon arc.
+# Writes res/moonisland.ico (every size Windows asks for, drawn independently so
+# small ones stay crisp) and the package / Store logos.
 #
 #   python scripts/make-icon.py
 import os
@@ -13,85 +13,123 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ICO_SIZES = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256]
 SS = 8  # supersampling
 
-TOP = (30, 24, 58)       # #1E183A aurora ink
-BOTTOM = (10, 8, 20)     # #0A0814 deep void
-VIOLET = (124, 92, 255)  # #7C5CFF
-CYAN = (0, 240, 208)     # #00F0D0
-PILL = (8, 7, 16)
+TOP = (38, 27, 72)       # #261B48 aurora ink (top-left)
+BOTTOM = (8, 7, 17)      # #080711 deep void (bottom-right)
+PILL = (5, 5, 11)        # #05050B island pill
+VIOLET = (186, 158, 255) # #BA9EFF moon upper horn
+MID = (139, 92, 246)     # #8B5CF6 moon belly
+CYAN = (72, 224, 240)    # #48E0F0 moon lower horn
+DOT = (34, 232, 210)     # #22E8D2 status dots
+GLOW = (124, 92, 255)    # #7C5CFF
 
 
 def lerp(a, b, t):
     return tuple(round(x + (y - x) * t) for x, y in zip(a, b))
 
 
+def gradient(n, a, b, diagonal=True):
+    ramp = Image.linear_gradient("L").resize((n, n))
+    if diagonal:
+        ramp = Image.blend(ramp, ramp.transpose(Image.Transpose.ROTATE_90), 0.35)
+    return Image.composite(
+        Image.new("RGBA", (n, n), b + (255,)),
+        Image.new("RGBA", (n, n), a + (255,)),
+        ramp,
+    )
+
+
 def draw(size):
     n = size * SS
-    pad = max(1, round(size * 0.05)) * SS if size >= 24 else SS // 2
+    pad = max(1, round(size * 0.04)) * SS if size >= 24 else SS // 2
     tile = (pad, pad, n - pad, n - pad)
     w = tile[2] - tile[0]
-    radius = round(w * 0.24)
+    radius = round(w * 0.225)
 
-    # Diagonal deep-ink gradient, clipped to the rounded tile.
-    ramp = Image.linear_gradient("L").resize((n, n))
-    diag = Image.blend(ramp, ramp.transpose(Image.Transpose.ROTATE_90), 0.5)
-    grad = Image.composite(
-        Image.new("RGBA", (n, n), BOTTOM + (255,)),
-        Image.new("RGBA", (n, n), TOP + (255,)),
-        diag,
-    )
+    # Deep ink gradient, clipped to the rounded tile.
+    grad = gradient(n, TOP, BOTTOM)
     mask = Image.new("L", (n, n), 0)
     ImageDraw.Draw(mask).rounded_rectangle(tile, radius, fill=255)
     img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
     img.paste(grad, (0, 0), mask)
 
-    # Aurora glows: violet top-left, cyan bottom-right, kept soft.
-    glow = Image.new("RGBA", (n, n), (0, 0, 0, 0))
-    gd = ImageDraw.Draw(glow)
-    gd.ellipse((tile[0] - w // 4, tile[1] - w // 3, tile[0] + w // 2, tile[1] + w // 3), fill=VIOLET + (110,))
-    gd.ellipse((tile[2] - w // 2, tile[3] - w // 3, tile[2] + w // 4, tile[3] + w // 4), fill=CYAN + (80,))
-    glow = glow.filter(ImageFilter.GaussianBlur(w * 0.11))
-    clipped = Image.new("RGBA", (n, n), (0, 0, 0, 0))
-    clipped.paste(glow, (0, 0), mask)
-    img = Image.alpha_composite(img, clipped)
+    def glow_layer(color, alpha, boxes, blur):
+        layer = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+        ld = ImageDraw.Draw(layer)
+        for box in boxes:
+            ld.ellipse(box, fill=color + (alpha,))
+        layer = layer.filter(ImageFilter.GaussianBlur(blur))
+        out = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+        out.paste(layer, (0, 0), mask)
+        return out
 
+    # Soft aurora bloom behind the moon.
+    mx, my = tile[0] + round(w * 0.46), tile[1] + round(w * 0.60)
+    mr = round(w * 0.22)
+    img = Image.alpha_composite(img, glow_layer(GLOW, 105, [(mx - mr, my - mr, mx + mr, my + mr)], w * 0.13))
+
+    # The Dynamic Island pill near the top, with a glowing cyan dot.
+    pill = (tile[0] + round(w * 0.17), tile[1] + round(w * 0.15),
+            tile[0] + round(w * 0.83), tile[1] + round(w * 0.32))
     d = ImageDraw.Draw(img)
+    d.rounded_rectangle(pill, (pill[3] - pill[1]) // 2, fill=PILL + (255,),
+                        outline=lerp(VIOLET, CYAN, 0.4) + (38,), width=max(1, SS // 3))
+    dot1 = (tile[0] + round(w * 0.75), (pill[1] + pill[3]) // 2)
+    r1 = round(w * 0.036)
+    img = Image.alpha_composite(img, glow_layer(DOT, 130, [(dot1[0] - r1, dot1[1] - r1, dot1[0] + r1, dot1[1] + r1)], w * 0.045))
+    d = ImageDraw.Draw(img)
+    d.ellipse((dot1[0] - r1, dot1[1] - r1, dot1[0] + r1, dot1[1] + r1), fill=DOT + (255,))
 
-    # The island: a dark pill hanging near the top, with its cyan light.
-    pw, ph = round(w * 0.60), max(round(w * 0.17), 3 * SS)
-    px0 = tile[0] + (w - pw) // 2
-    py0 = tile[1] + round(w * 0.14)
-    d.rounded_rectangle((px0, py0, px0 + pw, py0 + ph), ph // 2, fill=PILL + (255,))
-    d.rounded_rectangle((px0, py0, px0 + pw, py0 + ph), ph // 2, outline=VIOLET + (120,), width=max(1, SS // 2))
-    if size >= 20:
-        r = round(ph * 0.24)
-        cx, cy = px0 + pw - ph // 2, py0 + ph // 2
-        d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=CYAN + (255,))
+    # A smaller second status dot just below the island.
+    dot2 = (tile[0] + round(w * 0.75), tile[1] + round(w * 0.425))
+    r2 = round(w * 0.025)
+    img = Image.alpha_composite(img, glow_layer(DOT, 110, [(dot2[0] - r2, dot2[1] - r2, dot2[0] + r2, dot2[1] + r2)], w * 0.035))
+    d = ImageDraw.Draw(img)
+    d.ellipse((dot2[0] - r2, dot2[1] - r2, dot2[0] + r2, dot2[1] + r2), fill=DOT + (240,))
 
-    # A luminous crescent moon above a cyan island arc below the pill.
-    if size >= 20:
-        cx, cy = tile[0] + w // 2, tile[1] + round(w * 0.58)
-        r = round(w * 0.17)
-        moon = Image.new("RGBA", (n, n), (0, 0, 0, 0))
-        md = ImageDraw.Draw(moon)
-        md.ellipse((cx - r, cy - r, cx + r, cy + r), fill=VIOLET + (245,))
-        cut = round(r * 0.36)
-        md.ellipse((cx - r + cut, cy - r - cut // 2, cx + r + cut, cy + r - cut // 2),
-                   fill=(0, 0, 0, 0))
-        img = Image.alpha_composite(img, moon)
-        d = ImageDraw.Draw(img)
-        if size >= 32:
-            sx, sy = cx + round(w * 0.17), cy - round(w * 0.15)
-            sr = round(w * 0.035)
-            d.ellipse((sx - sr, sy - sr, sx + sr, sy + sr), fill=CYAN + (245,))
-    if size >= 32:
-        iy = tile[1] + round(w * 0.83)
-        half = round(w * 0.29)
-        d.arc((tile[0] + w // 2 - half, iy - round(w * 0.13),
-               tile[0] + w // 2 + half, iy + round(w * 0.13)),
-              190, 350, fill=CYAN + (225,), width=max(1, SS))
+    # A graceful crescent: smooth tapered horns, tilted to open toward the
+    # upper-right, with a violet-to-cyan gradient along its length.
+    R = round(w * 0.215)
+    moon_mask = Image.new("L", (n, n), 0)
+    md = ImageDraw.Draw(moon_mask)
+    md.ellipse((mx - R, my - R, mx + R, my + R), fill=255)
+    # Offset the cut circle up-right and slightly larger for refined thin horns.
+    cut_r = round(R * 0.96)
+    cut_x = mx + round(R * 0.40)
+    cut_y = my - round(R * 0.28)
+    md.ellipse((cut_x - cut_r, cut_y - cut_r, cut_x + cut_r, cut_y + cut_r), fill=0)
+    # Gentle tilt so the crescent cradles the island dots.
+    moon_mask = moon_mask.rotate(12, resample=Image.Resampling.BICUBIC, center=(mx, my))
+
+    # Three-stop gradient along the crescent (upper horn -> belly -> lower horn).
+    ramp = Image.linear_gradient("L").resize((n, n))
+    ramp = ramp.rotate(28, resample=Image.Resampling.BILINEAR, center=(mx, my))
+    stops = [(0.0, VIOLET), (0.5, MID), (1.0, CYAN)]
+    channels = []
+    for ch in range(3):
+        lut = []
+        for v in range(256):
+            t = v / 255.0
+            color = stops[-1][1]
+            for i in range(len(stops) - 1):
+                t0, c0 = stops[i]
+                t1, c1 = stops[i + 1]
+                if t <= t1:
+                    color = lerp(c0, c1, (t - t0) / (t1 - t0))
+                    break
+            lut.append(color[ch])
+        channels.append(ramp.point(lut))
+    channels.append(Image.new("L", (n, n), 255))
+    fill = Image.merge("RGBA", channels)
+
+    # Soft halo and a crisp lit edge.
+    halo = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    halo.paste(GLOW + (140,), (0, 0), moon_mask.filter(ImageFilter.GaussianBlur(w * 0.032)))
+    img = Image.alpha_composite(img, halo)
+    img.paste(fill, (0, 0), moon_mask)
 
     # Fine luminous rim around the tile.
-    d.rounded_rectangle(tile, radius, outline=lerp(VIOLET, CYAN, 0.45) + (140,), width=max(1, SS // 2))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle(tile, radius, outline=lerp(VIOLET, CYAN, 0.45) + (85,), width=max(1, SS // 3))
     return img.resize((size, size), Image.LANCZOS)
 
 
@@ -99,6 +137,7 @@ def main():
     frames = [draw(s) for s in ICO_SIZES]
     big = frames[-1]
     big.save(os.path.join(ROOT, "res", "moonisland.ico"), sizes=[(s, s) for s in ICO_SIZES], append_images=frames[:-1])
+    big.save(os.path.join(ROOT, "res", "moonisland-preview.png"))
     assets = os.path.join(ROOT, "package", "content", "Assets")
     draw(150).save(os.path.join(assets, "logo.png"))
     draw(256).save(os.path.join(assets, "logo44.png"))

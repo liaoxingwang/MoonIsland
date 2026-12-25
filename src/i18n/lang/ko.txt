@@ -724,3 +724,12 @@ Press the keys now, Esc cancels	지금 키를 누르세요. Esc로 취소
 Scroll slowly, Enter finishes, Esc cancels	천천히 스크롤하세요. Enter 완료, Esc 취소
 Stitched {} px	{} px 이어붙임
 The screen can't be read right now — is the PC locked?	지금 화면을 읽을 수 없습니다 — PC가 잠겨 있나요?
+Pin to desktop	바탕 화면에 고정
+Record screen	화면 녹화
+Stop recording	녹화 중지
+Recording saved	녹화 저장됨
+Couldn't record	녹화할 수 없음
+Take one first	먼저 스크린샷 찍기
+Calculator	계산기
+More tools	추가 도구
+Back	뒤로

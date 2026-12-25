@@ -714,8 +714,15 @@ impl App {
                 self.note(tools::panel::GLYPH_SHOT, tr("Screenshot taken"), detail);
             }
             News::Shot(Err(e)) => {
-                log::debug(&format!("screenshot not kept: {e}"));
+                log::error(&format!("screenshot not kept: {e}"));
                 self.note(tools::panel::GLYPH_TROUBLE, tr("No screenshot"), tr("It couldn't be saved"));
+            }
+            News::Record(Ok(file)) => {
+                self.note(tools::panel::GLYPH_RECORD, tr("Recording saved"), &file.to_string_lossy());
+            }
+            News::Record(Err(e)) => {
+                log::error(&format!("record: {e}"));
+                self.note(tools::panel::GLYPH_TROUBLE, tr("Couldn't record"), e);
             }
             News::Shots(_) | News::Progress { .. } | News::Converted { .. } => {}
         }

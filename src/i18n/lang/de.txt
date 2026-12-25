@@ -724,3 +724,12 @@ Press the keys now, Esc cancels	Tasten jetzt drücken, Esc bricht ab
 Scroll slowly, Enter finishes, Esc cancels	Langsam scrollen, Enter beendet, Esc bricht ab
 Stitched {} px	{} px zusammengesetzt
 The screen can't be read right now — is the PC locked?	Der Bildschirm ist gerade nicht lesbar — ist der PC gesperrt?
+Pin to desktop	An Desktop anheften
+Record screen	Bildschirm aufnehmen
+Stop recording	Aufnahme stoppen
+Recording saved	Aufnahme gespeichert
+Couldn't record	Aufnahme nicht möglich
+Take one first	Erst eine aufnehmen
+Calculator	Rechner
+More tools	Weitere Werkzeuge
+Back	Zurück
