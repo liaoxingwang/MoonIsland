@@ -307,35 +307,49 @@ impl ToolsPanel {
 
     fn draw_calc(&mut self, p: &mut Painter, area: RectF, hits: &mut Vec<HitRegion>) {
         let theme = p.theme.clone();
-        head(p, area, tr("Calculator"));
-        corner(p, area, GLYPH_CLOSE, 11.0, ToolAction::Back, hits);
-        let inner = area.inset(PAD);
+        // The display on the left, the keys on the right: the same two tiles
+        // as the home view, so the keypad fits the island's usual height.
+        let left = RectF { w: SHOT_W, ..area };
+        let right = RectF { x: area.x + SHOT_W + GAP, w: area.w - SHOT_W - GAP, ..area };
+        head(p, left, tr("Calculator"));
+        corner(p, left, GLYPH_CLOSE, 11.0, ToolAction::Back, hits);
+        let inner = left.inset(PAD);
         let top = inner.y + HEAD + 8.0;
-        let display = RectF { y: top, h: 52.0, ..inner };
-        p.round_rect(display, 10.0, faint(theme.text, TILE_ALPHA));
+        let display = RectF { y: top, h: (inner.y + inner.h - top - 4.0).max(40.0), ..inner };
+        p.round_rect(display, 12.0, faint(theme.text, TILE_ALPHA));
         let expr = self.calc.expression();
         let answer = self.calc.result();
-        let small = TextStyle { size: 12.5, color: theme.subtext, align: Align::Right, ..TextStyle::default() };
-        let big = TextStyle { size: 21.0, weight: 700, color: theme.text, align: Align::Right, ..TextStyle::default() };
-        p.text(if expr.is_empty() { "0" } else { expr }, RectF { x: display.x + 10.0, y: display.y + 5.0, w: display.w - 20.0, h: 18.0 }, &small);
-        p.text(answer.as_deref().unwrap_or(""), RectF { x: display.x + 10.0, y: display.y + 24.0, w: display.w - 20.0, h: 24.0 }, &big);
-        const KEYS: [[Key; 4]; 5] = [
+        let small = TextStyle { size: 14.0, color: theme.subtext, align: Align::Right, ..TextStyle::default() };
+        let big = TextStyle { size: 28.0, weight: 700, color: theme.text, align: Align::Right, ..TextStyle::default() };
+        let pad = 12.0;
+        p.text(if expr.is_empty() { "0" } else { expr }, RectF { x: display.x + pad, y: display.y + 12.0, w: display.w - 2.0 * pad, h: 20.0 }, &small);
+        p.text(answer.as_deref().unwrap_or(""), RectF { x: display.x + pad, y: display.y + display.h - 48.0, w: display.w - 2.0 * pad, h: 36.0 }, &big);
+
+        p.round_rect(right, RADIUS, faint(theme.text, TILE_ALPHA));
+        let keys = right.inset(12.0);
+        let gap = 6.0;
+        let cell_h = ((keys.h - gap * 4.0) / 5.0).max(20.0);
+        let cell_w = ((keys.w - gap * 3.0) / 4.0).max(20.0);
+        let at = |row: usize, col: usize, span: usize| RectF {
+            x: keys.x + col as f32 * (cell_w + gap),
+            y: keys.y + row as f32 * (cell_h + gap),
+            w: cell_w * span as f32 + gap * (span as f32 - 1.0),
+            h: cell_h,
+        };
+        const ROWS: [[Key; 4]; 4] = [
             [Key::Clear, Key::Back, Key::Percent, Key::Divide],
             [Key::Seven, Key::Eight, Key::Nine, Key::Multiply],
             [Key::Four, Key::Five, Key::Six, Key::Minus],
             [Key::One, Key::Two, Key::Three, Key::Plus],
-            [Key::Zero, Key::Dot, Key::Equals, Key::Equals],
         ];
-        let gap = 6.0;
-        let grid_y = top + 62.0;
-        let cell_h = ((inner.y + inner.h - grid_y - 4.0 - gap * 4.0) / 5.0).max(28.0);
-        let cell_w = (inner.w - gap * 3.0) / 4.0;
-        for (r, row) in KEYS.iter().enumerate() {
+        for (r, row) in ROWS.iter().enumerate() {
             for (c, key) in row.iter().enumerate() {
-                let cell = RectF { x: inner.x + c as f32 * (cell_w + gap), y: grid_y + r as f32 * (cell_h + gap), w: cell_w, h: cell_h };
-                button(p, cell, None, key.label(), ToolAction::CalcKey(*key), hits);
+                button(p, at(r, c, 1), None, key.label(), ToolAction::CalcKey(*key), hits);
             }
         }
+        button(p, at(4, 0, 1), None, Key::Zero.label(), ToolAction::CalcKey(Key::Zero), hits);
+        button(p, at(4, 1, 1), None, Key::Dot.label(), ToolAction::CalcKey(Key::Dot), hits);
+        button(p, at(4, 2, 2), None, Key::Equals.label(), ToolAction::CalcKey(Key::Equals), hits);
     }
 
 }
@@ -571,6 +585,20 @@ mod tests {
         let o = |failed: &[&str], stopped| rest_text(&Outcome { made: s(&["a"]), failed: s(failed), stopped, ..Default::default() });
         assert_eq!(o(&["D:\\x.png", "D:\\y.png"], false), "Not converted: x.png and 1 more");
         assert!(o(&[], true).starts_with("Stopped"));
+    }
+
+    #[test]
+    #[ignore = "a picture of the calculator view"]
+    fn picture_tools_calc() {
+        let mut t = ToolsPanel::new();
+        t.view = View::Calc;
+        for k in [Key::One, Key::Two, Key::Multiply, Key::Seven] {
+            t.calc.press(k);
+        }
+        use crate::ui::painter::shot;
+        shot::tab(PanelId::Tools, |p, area, hits| {
+            t.draw(p, area, hits);
+        });
     }
 
     #[test]

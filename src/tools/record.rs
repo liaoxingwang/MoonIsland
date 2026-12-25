@@ -23,6 +23,8 @@ use crate::tools::{News, capture};
 
 const FPS: u32 = 15;
 const BITRATE: u32 = 4_000_000;
+/// Media Foundation counts time in 100 ns units.
+const HNS: u64 = 10_000_000;
 
 static BUSY: AtomicBool = AtomicBool::new(false);
 static STOP: AtomicBool = AtomicBool::new(false);
@@ -130,9 +132,11 @@ fn record() -> Result<PathBuf, String> {
         }
         let old = SelectObject(mem, HGDIOBJ(bmp.0));
 
-        let frame_ns = 1_000_000_000 / u64::from(FPS);
+        let frame_hns = HNS / u64::from(FPS);
+        let frame_ns = frame_hns * 100;
         let started = Instant::now();
         let mut frame = 0u64;
+        let mut last_hns = 0i64;
         let mut failure = None;
         while !STOP.load(Ordering::Acquire) {
             let at = started + Duration::from_nanos(frame_ns * frame);
@@ -145,6 +149,16 @@ fn record() -> Result<PathBuf, String> {
                 failure = Some("Windows didn't allow reading the screen".to_string());
                 break;
             }
+            // A large screen may not keep up with 15 fps, so the time of
+            // each frame comes from the clock: the video always lasts as
+            // long as the recording did (a shorter look, not a time-lapse).
+            let now_hns = (started.elapsed().as_nanos() / 100) as i64;
+            let (stamp, duration) = if frame == 0 {
+                (0, frame_hns as i64)
+            } else {
+                (now_hns.max(last_hns + 1), (now_hns - last_hns).max(1))
+            };
+            last_hns = stamp;
             let buffer: IMFMediaBuffer = match MFCreateMemoryBuffer(bytes) {
                 Ok(b) => b,
                 Err(e) => { failure = Some(e.message().to_string()); break; }
@@ -167,8 +181,8 @@ fn record() -> Result<PathBuf, String> {
                 Err(e) => { failure = Some(e.message().to_string()); break; }
             };
             if let Err(e) = sample.AddBuffer(&buffer)
-                .and_then(|_| sample.SetSampleTime((frame * frame_ns) as i64))
-                .and_then(|_| sample.SetSampleDuration(frame_ns as i64))
+                .and_then(|_| sample.SetSampleTime(stamp))
+                .and_then(|_| sample.SetSampleDuration(duration))
                 .and_then(|_| writer.WriteSample(index, &sample))
             {
                 failure = Some(e.message().to_string());
@@ -207,5 +221,35 @@ mod tests {
         let mut dst = vec![0u8; 16];
         copy_frame(&src, &mut dst);
         assert_eq!(dst, src, "rows in capture order, not upside down");
+    }
+
+    /// Seconds the movie header of a saved MP4 says it runs for.
+    fn movie_seconds(file: &std::path::Path) -> f64 {
+        let b = std::fs::read(file).unwrap();
+        let at = b.windows(4).position(|w| w == b"mvhd").expect("mvhd") + 4;
+        let (timescale, duration) = if b[at] == 1 {
+            (u32::from_be_bytes(b[at + 20..at + 24].try_into().unwrap()), u64::from_be_bytes(b[at + 24..at + 32].try_into().unwrap()))
+        } else {
+            (u32::from_be_bytes(b[at + 12..at + 16].try_into().unwrap()), u64::from(u32::from_be_bytes(b[at + 16..at + 20].try_into().unwrap())))
+        };
+        duration as f64 / timescale as f64
+    }
+
+    #[test]
+    #[ignore = "records the real screen for three seconds"]
+    fn a_short_recording_runs_as_long_as_it_was_recorded() {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
+        STOP.store(false, Ordering::Release);
+        let started = Instant::now();
+        let t = std::thread::spawn(|| run());
+        std::thread::sleep(Duration::from_secs(3));
+        STOP.store(true, Ordering::Release);
+        let file = t.join().unwrap().expect("recording saved");
+        let wall = started.elapsed().as_secs_f64();
+        let played = movie_seconds(&file);
+        let _ = std::fs::remove_file(&file);
+        assert!(played > wall - 0.8 && played < wall + 0.8, "recorded {played:.2}s of video in {wall:.2}s");
     }
 }

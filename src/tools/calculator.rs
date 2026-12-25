@@ -28,7 +28,7 @@ pub enum Key {
 impl Key {
     pub fn label(self) -> &'static str {
         match self {
-            Key::Clear => "AC", Key::Back => "\u{E750}", Key::Percent => "%", Key::Divide => "\u{F7}",
+            Key::Clear => "AC", Key::Back => "\u{2190}", Key::Percent => "%", Key::Divide => "\u{F7}",
             Key::Seven => "7", Key::Eight => "8", Key::Nine => "9", Key::Multiply => "\u{D7}",
             Key::Four => "4", Key::Five => "5", Key::Six => "6", Key::Minus => "\u{2212}",
             Key::One => "1", Key::Two => "2", Key::Three => "3", Key::Plus => "+",
@@ -134,6 +134,21 @@ mod tests {
         assert_eq!(c.result().as_deref(), Some("90"));
         c.press(Key::Equals);
         assert_eq!(c.expression(), "90");
+    }
+
+    #[test]
+    fn every_key_has_a_label_the_ui_font_can_draw() {
+        let keys = [
+            Key::Clear, Key::Back, Key::Percent, Key::Divide, Key::Seven, Key::Eight, Key::Nine, Key::Multiply,
+            Key::Four, Key::Five, Key::Six, Key::Minus, Key::One, Key::Two, Key::Three, Key::Plus, Key::Zero, Key::Dot, Key::Equals,
+        ];
+        for k in keys {
+            let label = k.label();
+            assert!(!label.is_empty(), "{k:?} has no label");
+            // Private-use glyphs (Segoe Fluent Icons) are not in the text font
+            // and showed up as empty boxes on the key.
+            assert!(!label.chars().any(|c| ('\u{E000}'..='\u{F8FF}').contains(&c)), "{k:?} uses an icon glyph: {label:?}");
+        }
     }
 
     #[test]
