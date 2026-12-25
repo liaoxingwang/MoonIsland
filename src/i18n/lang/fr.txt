@@ -724,7 +724,6 @@ Press the keys now, Esc cancels	Appuyez sur les touches maintenant, Échap annul
 Scroll slowly, Enter finishes, Esc cancels	Faites défiler doucement, Entrée termine, Échap annule
 Stitched {} px	{} px assemblés
 The screen can't be read right now — is the PC locked?	L'écran est illisible pour l'instant — le PC est-il verrouillé ?
-Pin to desktop	Épingler au bureau
 Record screen	Enregistrer l'écran
 Stop recording	Arrêter l'enregistrement
 Recording saved	Enregistrement enregistré

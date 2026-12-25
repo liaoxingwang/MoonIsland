@@ -724,7 +724,6 @@ Press the keys now, Esc cancels	请按下组合键，Esc 取消
 Scroll slowly, Enter finishes, Esc cancels	请缓慢滚动，Enter 完成，Esc 取消
 Stitched {} px	已拼接 {} px
 The screen can't be read right now — is the PC locked?	现在读不到屏幕画面——电脑是不是锁屏了？
-Pin to desktop	固定到桌面
 Record screen	录制屏幕
 Stop recording	停止录制
 Recording saved	录像已保存

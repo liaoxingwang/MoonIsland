@@ -77,6 +77,35 @@ fn looks_alike(a: &[u8], b: &[u8]) -> bool {
     diff <= SAME_ICON_DIFF * a.len() as u64
 }
 
+/// Whether the shell answered with its generic grey tile instead of an
+/// app's own picture. On older Windows builds an app id or a stale pin can
+/// resolve to a flat, nearly opaque grey square; that is what the dock used
+/// to show as a "missing" icon. Real icons either leave see-through corners
+/// or carry colour, so both are kept.
+fn plain_shell_icon(px: &[u8]) -> bool {
+    let count = px.len() / 4;
+    if count == 0 {
+        return true;
+    }
+    let (mut filled, mut grey) = (0usize, 0usize);
+    let (mut min, mut max) = (255u8, 0u8);
+    for p in px.chunks_exact(4) {
+        if p[3] < 200 {
+            continue;
+        }
+        filled += 1;
+        let (b, g, r) = (p[0] as i32, p[1] as i32, p[2] as i32);
+        let spread = (r - g).abs().max((g - b).abs()).max((r - b).abs());
+        let light = ((r + g + b) / 3).clamp(0, 255) as u8;
+        if spread <= 12 && (80..=230).contains(&light) {
+            grey += 1;
+            min = min.min(light);
+            max = max.max(light);
+        }
+    }
+    filled * 4 >= count * 3 && grey * 10 >= filled * 9 && max.saturating_sub(min) <= 24
+}
+
 /// WM_GETICON's ICON_BIG.
 const ICON_BIG: usize = 1;
 
@@ -221,6 +250,13 @@ pub fn icon_pixels(source: &str, px: i32) -> Result<(u32, u32, Vec<u8>)> {
     let side = px.max(1) as u32;
     let wic: IWICImagingFactory = unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)? };
     let (w, h, buf) = if own { own_icon(&wic, px)? } else { shell_pixels(&wic, source, px, SIIGBF_ICONONLY)? };
+    // On some Windows versions the shell answers an app id or a stale pin
+    // with a flat grey square instead of the app's icon. Say there is no
+    // icon here, so the dock goes on to the app's other sources (its
+    // window, its pin, its .exe) instead of showing a blank tile.
+    if !own && plain_shell_icon(&buf) {
+        return Err(windows::core::Error::from_hresult(E_FAIL));
+    }
     resized(&wic, (w, h, buf), side)
 }
 
@@ -524,6 +560,28 @@ mod tests {
         assert_eq!(premultiplied(vec![0; 8]), vec![0; 8]);
     }
 
+    #[test]
+    fn a_grey_shell_tile_is_not_an_app_icon() {
+        let tile = |p: [u8; 4]| -> Vec<u8> { (0..32 * 32).flat_map(|_| p).collect() };
+        // The flat grey square the shell hands out for an app it can't resolve.
+        assert!(plain_shell_icon(&tile([170, 170, 170, 255])));
+        assert!(plain_shell_icon(&tile([190, 188, 186, 255])));
+        assert!(plain_shell_icon(&[]));
+        // A coloured icon, a dark single-colour glyph on transparency, and a
+        // shaded grey icon all have a picture of their own.
+        assert!(!plain_shell_icon(&tile([30, 120, 220, 255])));
+        assert!(!plain_shell_icon(&tile([20, 20, 20, 255])));
+        let mut outline = vec![0u8; 32 * 32 * 4];
+        for p in outline.chunks_exact_mut(4).take(32 * 4) {
+            p.copy_from_slice(&[255, 255, 255, 255]);
+        }
+        assert!(!plain_shell_icon(&outline));
+        let shaded = (0..32 * 32)
+            .flat_map(|i| [100 + (i / 32) as u8, 100 + (i / 32) as u8, 100 + (i / 32) as u8, 255])
+            .collect::<Vec<_>>();
+        assert!(!plain_shell_icon(&shaded));
+    }
+
     /// Live check (run with --ignored): no pin's icon has a pixel brighter
     /// than its alpha (those show as a hard, jagged outline).
     #[test]
@@ -614,6 +672,9 @@ impl IconCache {
             self.waiting.insert(k.clone(), (Instant::now(), tries));
         } else {
             self.waiting.remove(&k);
+        }
+        if bmp.is_none() {
+            crate::log::debug(&format!("icons: no picture for {key} from {} sources", sources.len()));
         }
         self.map.insert(k, (sources.to_vec(), bmp.clone()));
         bmp

@@ -10,7 +10,7 @@ use super::calculator::{Calculator, Key};
 use super::capture::{self, SHOWN};
 use super::convert::{self, Kind, Outcome, To};
 use super::documents::{self, Engine};
-use super::{News, choose, libre, pin, record};
+use super::{News, choose, libre, record};
 use crate::config::Rgba;
 use crate::controls::system;
 use crate::events::AppEvent;
@@ -37,7 +37,6 @@ const BUTTON_ALPHA: u8 = 0x1C;
 
 const GLYPH_AREA: char = '\u{EF20}';
 const GLYPH_SCREEN: char = '\u{E7F4}';
-const GLYPH_PIN: char = '\u{E718}';
 pub const GLYPH_RECORD: char = '\u{E714}';
 const GLYPH_FOLDER: char = '\u{E838}';
 const GLYPH_FILES: char = '\u{E896}';
@@ -52,8 +51,6 @@ pub enum ToolAction {
     /// A screenshot of an area or window, or of the whole screen.
     Area,
     Screen,
-    /// Pin the newest screenshot to the desktop.
-    Pin,
     /// Start or stop a screen recording.
     Record,
     OpenShot(usize),
@@ -109,8 +106,6 @@ pub struct ToolsPanel {
     popups: Vec<PopupKind>,
     view: View,
     calc: Calculator,
-    /// Take an area screenshot, then pin it to the desktop.
-    pin_next: bool,
 }
 
 fn faint(c: Rgba, a: u8) -> Rgba {
@@ -232,12 +227,10 @@ impl ToolsPanel {
         button(p, RectF { x: inner.x, y, w, h: BUTTON_H }, Some(GLYPH_AREA), tr("Area"), ToolAction::Area, hits);
         button(p, RectF { x: inner.x + w + GAP, y, w, h: BUTTON_H }, Some(GLYPH_SCREEN), tr("Screen"), ToolAction::Screen, hits);
         let y2 = y + BUTTON_H + 6.0;
-        button(p, RectF { x: inner.x, y: y2, w, h: BUTTON_H }, Some(GLYPH_PIN), tr("Pin to desktop"), ToolAction::Pin, hits);
         let label = if record::recording() { tr("Stop recording") } else { tr("Record screen") };
-        button(p, RectF { x: inner.x + w + GAP, y: y2, w, h: BUTTON_H }, Some(GLYPH_RECORD), label, ToolAction::Record, hits);
-        let y3 = y2 + BUTTON_H + 6.0;
-        button(p, RectF { x: inner.x, y: y3, w, h: BUTTON_H }, Some(GLYPH_CALC), tr("Calculator"), ToolAction::Calc, hits);
-        let row = RectF { y: y3 + BUTTON_H + 10.0, h: (inner.y + inner.h - y3 - BUTTON_H - 10.0).max(0.0), ..inner };
+        button(p, RectF { x: inner.x, y: y2, w, h: BUTTON_H }, Some(GLYPH_RECORD), label, ToolAction::Record, hits);
+        button(p, RectF { x: inner.x + w + GAP, y: y2, w, h: BUTTON_H }, Some(GLYPH_CALC), tr("Calculator"), ToolAction::Calc, hits);
+        let row = RectF { y: y2 + BUTTON_H + 10.0, h: (inner.y + inner.h - y2 - BUTTON_H - 10.0).max(0.0), ..inner };
         if self.shots.is_empty() {
             let st = TextStyle { size: 12.0, align: Align::Center, ..st };
             p.text(tr("The last ones show here"), row, &st);
@@ -426,16 +419,6 @@ impl Panel for ToolsPanel {
         match a {
             ToolAction::Area => ctx.tx.send(AppEvent::Screenshot { whole: false }),
             ToolAction::Screen => ctx.tx.send(AppEvent::Screenshot { whole: true }),
-            ToolAction::Pin => {
-                if let Some((file, ..)) = self.shots.first() {
-                    log::debug(&format!("pin: {}", file.display()));
-                    pin::pin_file(file.clone());
-                } else {
-                    // No screenshot yet: take one, then pin it automatically.
-                    self.pin_next = true;
-                    ctx.tx.send(AppEvent::Screenshot { whole: false });
-                }
-            }
             ToolAction::Record => {
                 match record::toggle(ctx.tx.clone()) {
                     Ok(true) => self.popups.push(PopupKind::Note { glyph: GLYPH_RECORD, title: tr("Recording started").into(), detail: String::new() }),
@@ -520,13 +503,6 @@ impl Panel for ToolsPanel {
             News::Shots(list) => {
                 let load = |t: &capture::Thumb| upload_pbgra(ctx.dev, t.size.0, t.size.1, &t.px).ok().map(|b| (t.file.clone(), b, t.size));
                 self.shots = list.iter().filter_map(load).collect();
-                if self.pin_next {
-                    if let Some((file, ..)) = self.shots.first() {
-                        self.pin_next = false;
-                        log::debug(&format!("pin: {}", file.display()));
-                        pin::pin_file(file.clone());
-                    }
-                }
                 true
             }
             News::Progress { job, part } => self.on_progress(*job, *part),

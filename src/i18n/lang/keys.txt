@@ -410,7 +410,6 @@ Paused
 Permission wasn't given
 Photos
 Pick an area or a window, from any app
-Pin to desktop
 Pin to taskbar
 Pinned
 Pinned items are always kept
