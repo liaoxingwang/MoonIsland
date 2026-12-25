@@ -52,6 +52,13 @@ fn pack(a: u32, b: u32) -> u64 {
     (u64::from(a) << 32) | u64::from(b)
 }
 
+/// Copies one captured frame into the encoder's buffer. The capture
+/// surface and a positive Media Foundation stride are both top-down, so
+/// the rows stay in order; flipping them saved the video upside down.
+fn copy_frame(src: &[u8], dst: &mut [u8]) {
+    dst.copy_from_slice(src);
+}
+
 fn run() -> Result<PathBuf, String> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
@@ -151,11 +158,7 @@ fn record() -> Result<PathBuf, String> {
             }
             let src = std::slice::from_raw_parts(bits.cast::<u8>(), bytes as usize);
             let dst = std::slice::from_raw_parts_mut(data, bytes as usize);
-            // RGB32 in Media Foundation is bottom-up for a positive stride.
-            for y in 0..h as usize {
-                let row = (h as usize - 1 - y) * stride as usize;
-                dst[row..row + stride as usize].copy_from_slice(&src[y * stride as usize..(y + 1) * stride as usize]);
-            }
+            copy_frame(src, dst);
             let _ = buffer.Unlock();
             let _ = buffer.SetCurrentLength(bytes);
 
@@ -190,5 +193,19 @@ fn record() -> Result<PathBuf, String> {
             return Err("nothing was recorded".into());
         }
         Ok(file)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_frame_is_written_the_right_way_up() {
+        // Four rows of one row-number each: the top row stays at the start.
+        let src: Vec<u8> = (0..16u8).collect();
+        let mut dst = vec![0u8; 16];
+        copy_frame(&src, &mut dst);
+        assert_eq!(dst, src, "rows in capture order, not upside down");
     }
 }

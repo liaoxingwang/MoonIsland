@@ -7,6 +7,7 @@
 
 use std::sync::Once;
 use std::sync::atomic::{AtomicIsize, Ordering};
+use std::time::{Duration, Instant};
 
 use windows::Foundation::Numerics::Vector2;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -21,8 +22,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_EXSTYLE, GWLP_USERDATA, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, HWND_TOPMOST, IDC_CROSS,
-    KBDLLHOOKSTRUCT, KillTimer, LoadCursorW, PostMessageW, RegisterClassExW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetForegroundWindow, SetTimer,
-    SetCursorPos, SetWindowLongPtrW, SetWindowPos, WA_INACTIVE, WM_ACTIVATE, WM_CHAR, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_IME_SETCONTEXT,
+    KBDLLHOOKSTRUCT, KillTimer, LoadCursorW, PostMessageW, RegisterClassExW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SetForegroundWindow, SetTimer,
+    SetCursorPos, SetWindowLongPtrW, SetWindowPos, ShowWindow, WA_INACTIVE, WM_ACTIVATE, WM_CHAR, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_IME_SETCONTEXT,
     WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCDESTROY, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_TIMER, WNDCLASSEXW,
     WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
@@ -30,7 +31,7 @@ use windows::core::{PCWSTR, Result, w};
 
 use super::capture::{Shot, windows as open_windows};
 use super::shot_editor::{self, Action, Anno, COLORS, Editor, HIGHLIGHT_ALPHA, Shape, TextDraft, Tool};
-use super::stitch::{Step, Stitcher};
+use super::stitch::{Step, Stitcher, frames_match};
 use crate::config::{Backdrop, Rgba, Theme};
 use crate::events::WM_APP_PICKER;
 use crate::i18n::{tr, trf};
@@ -55,15 +56,23 @@ const LINE: f32 = 1.5;
 const PILL_H: f32 = 32.0;
 const LABEL_H: f32 = 24.0;
 
-/// The long screenshot: a look, then one scroll, every this many ms.
+/// The long screenshot: a look every this many ms after a wheel turn.
 const TIMER_LONG: usize = 1;
-const LONG_MS: u32 = 400;
+const LONG_POLL_MS: u32 = 120;
+/// Let the overlay leave the screen and the page come back to the front
+/// before the first wheel turn and the first capture.
+const LONG_WARMUP_MS: u32 = 300;
 /// Wheel notches sent each time. The frames must overlap for `stitch` to
-/// find the seam, so this is adapted to what the page actually scrolls.
-const LONG_NOTCHES: i32 = 2;
+/// find the seam, so this starts small and is adapted to what the page
+/// actually scrolls.
+const LONG_NOTCHES: i32 = 1;
 const WHEEL_DELTA: i32 = 120;
-/// Repeated frames with nothing new: the page has reached its bottom.
-const LONG_STILL: u32 = 4;
+/// Polls in a row the picture must stay the same to count as come to rest.
+const LONG_CALM: u32 = 2;
+/// The longest to wait for a page to come to rest (about 1.5 s).
+const LONG_PATIENCE: u32 = 12;
+/// Settled frames in a row that add nothing: the page is at its bottom.
+const LONG_STILL: u32 = 2;
 /// A guard against a page that never stops (an infinite feed).
 const MAX_LONG_FRAMES: u32 = 300;
 /// The hook tells the window about Enter and Esc heard anywhere.
@@ -109,6 +118,16 @@ struct Long {
     cursor: POINT,
     /// Where the wheel goes: the middle of the area being captured.
     scroll_at: POINT,
+    /// The first wheel turn has gone to the page.
+    scrolled: bool,
+    /// The last frame seen after the wheel, and how many polls it has
+    /// stayed the same.
+    last: Vec<u8>,
+    calm: u32,
+    /// Polls since the last wheel turn: a stop to endless waiting.
+    polls: u32,
+    /// When the overlay was cleared from the page.
+    warmup: Instant,
     _hook: Option<KeyHook>,
 }
 
@@ -135,6 +154,9 @@ pub struct Picker {
     blank: bool,
     /// The shot is to be pinned to the desktop once saved.
     pin_after: bool,
+    /// The long screenshot starts when the button comes up, so the click
+    /// does not land on the page under the overlay.
+    long_pending: bool,
     /// Set once it ended: what to hand over.
     pub result: Option<Picked>,
 }
@@ -175,6 +197,7 @@ impl Picker {
                 hover: Hover::Nothing,
                 blank,
                 pin_after: false,
+                long_pending: false,
                 result: None,
             };
             let size = Vector2 { x: w as f32, y: h as f32 };
@@ -319,6 +342,10 @@ fn handle(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
                 }
             }
             WM_LBUTTONUP => {
+                if std::mem::take(&mut self.long_pending) {
+                    self.start_long();
+                    return Some(LRESULT(0));
+                }
                 let up_at = self.dip(lp);
                 dbg(&format!("up at {:?} phase={}", up_at, phase_name(&self.phase)));
                 let mut made: Option<(RectI, f32)> = None;
@@ -547,7 +574,7 @@ fn handle(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
                 ed.redo();
             }
             Action::Long => {
-                self.start_long();
+                self.long_pending = true;
                 return;
             }
             Action::Pin => {
@@ -609,97 +636,146 @@ fn handle(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         let Phase::Edit { ed, .. } = &self.phase else { return };
         let sel = ed.sel;
         let w = sel.width();
-        if w <= 0 || sel.height() <= 0 {
-            return;
-        }
-        // The small pill goes where it covers nothing being scrolled.
+        let Some(first) = self.shot.cut(sel) else { return };
+        // The frozen screen is the top of the picture: it is the page
+        // before the overlay and nothing of the picker is on it.
+        let mut st = Stitcher::new(w);
+        st.feed(&first.px, first.at.height().max(0) as usize);
         let (pw, ph) = ((560.0 * self.s) as i32, (64.0 * self.s) as i32);
-        let mon = self.screens.iter().find(|m| m.rect.contains(sel.left + w / 2, sel.top + sel.height() / 2)).map(|m| m.rect).unwrap_or(self.shot.at);
-        let mut pill = RectI { left: mon.left + (mon.width() - pw) / 2, top: mon.top + (16.0 * self.s) as i32, right: 0, bottom: 0 };
-        pill.right = pill.left + pw;
-        pill.bottom = pill.top + ph;
-        if overlaps(&pill, sel) {
-            let top = mon.bottom - ph - (72.0 * self.s) as i32;
-            pill = RectI { left: pill.left, top, right: pill.right, bottom: top + ph };
-        }
+        // The small pill goes where it covers nothing being scrolled; when
+        // the selection fills every screen it stays hidden (Esc and Enter
+        // still reach us through the hook) rather than be captured.
+        let spot = pill_spot(&self.screens, sel, (pw, ph), self.s);
         unsafe {
             // The page underneath must get the mouse wheel and keyboard focus:
             // without this the picker keeps them and nothing scrolls.
             let ex = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
             let _ = SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, ex | WS_EX_NOACTIVATE.0 as isize | WS_EX_TRANSPARENT.0 as isize);
-            let _ = SetWindowPos(self.hwnd, None, pill.left, pill.top, pw, ph, SWP_SHOWWINDOW | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            match spot {
+                Some(pill) => {
+                    let _ = SetWindowPos(self.hwnd, None, pill.left, pill.top, pw, ph, SWP_SHOWWINDOW | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+                    let _ = self.visual.resize_content(&self.dev, pw as f32, ph as f32);
+                    let _ = self.visual.set_shape(Vector2 { x: pw as f32, y: ph as f32 }, Vector2 { x: 0.0, y: 0.0 }, (ph as f32) / 2.0, None, 0.0, false);
+                }
+                None => {
+                    let _ = ShowWindow(self.hwnd, SW_HIDE);
+                }
+            }
             let _ = SetForegroundWindow(self.prev);
         }
-        crate::log::debug(&format!("long screenshot: started sel={sel:?} prev={:?}", self.prev));
-        let _ = self.visual.resize_content(&self.dev, pw as f32, ph as f32);
-        let _ = self.visual.set_shape(Vector2 { x: pw as f32, y: ph as f32 }, Vector2 { x: 0.0, y: 0.0 }, (ph as f32) / 2.0, None, 0.0, false);
+        crate::log::debug(&format!("long screenshot: started sel={sel:?} prev={:?} pill={spot:?}", self.prev));
         let mut cursor = POINT::default();
         unsafe { let _ = GetCursorPos(&mut cursor); }
         let scroll_at = POINT { x: sel.left + w / 2, y: sel.top + sel.height() / 2 };
-        // What is there now is the top of the picture.
-        let st = Stitcher::new(w);
-        let mut long = Box::new(Long { sel, st, still: 0, frames: 0, notches: LONG_NOTCHES, cursor, scroll_at, _hook: None });
-        match super::capture::grab(sel) {
-            Ok(first) => {
-                long.st.feed(&first.px, first.at.height().max(0) as usize);
-                long.frames = 1;
-            }
-            Err(e) => {
-                crate::log::debug(&format!("long screenshot failed: {e}"));
-                self.end(Picked::Nothing);
-                return;
-            }
-        }
+        let mut long = Box::new(Long {
+            sel,
+            st,
+            still: 0,
+            frames: 1,
+            notches: LONG_NOTCHES,
+            cursor,
+            scroll_at,
+            scrolled: false,
+            last: first.px,
+            calm: 0,
+            polls: 0,
+            warmup: Instant::now(),
+            _hook: None,
+        });
         LONG_TARGET.store(self.hwnd.0 as isize, Ordering::Relaxed);
         long._hook = KeyHook::start("long-shot", long_hook).ok();
         self.phase = Phase::Long(long);
         unsafe {
-            SetTimer(Some(self.hwnd), TIMER_LONG, LONG_MS, None);
+            SetTimer(Some(self.hwnd), TIMER_LONG, LONG_POLL_MS, None);
         }
-        // Get the page moving: the next timer tick captures what follows.
-        wheel_down(scroll_at, LONG_NOTCHES);
         self.redraw();
     }
 
     fn tick_long(&mut self) {
-        let Phase::Long(l) = &mut self.phase else { return };
-        let Ok(frame) = super::capture::grab(l.sel) else { return };
-        let h = frame.at.height().max(0) as usize;
-        let sel_h = l.sel.height().max(1) as usize;
-        let step = l.st.feed(&frame.px, h);
-        match step {
-            Step::Added(n) => {
-                l.still = 0;
-                // The new rows are how far the page moved. Adapt the step so
-                // consecutive frames keep sharing rows for a seamless join.
-                l.notches = next_notches(n, sel_h, l.notches);
-            }
-            Step::Still => {
-                l.still += 1;
-                // Nothing moved after several wheel turns: the page is at
-                // its bottom, or cannot scroll at all. Stop either way so
-                // picking never hangs on a static page.
-                if l.still >= LONG_STILL {
-                    self.finish_long();
-                    return;
+        let mut finish = false;
+        let mut redraw = false;
+        'tick: {
+            let Phase::Long(l) = &mut self.phase else { break 'tick };
+            if !l.scrolled {
+                // The overlay has gone: set the page moving once.
+                if l.warmup.elapsed() < Duration::from_millis(LONG_WARMUP_MS as u64) {
+                    break 'tick;
                 }
+                l.scrolled = true;
+                l.calm = 0;
+                l.polls = 0;
+                wheel_down(l.scroll_at, l.notches);
+                break 'tick;
             }
-            Step::Full => {
-                self.finish_long();
-                return;
+            let Ok(frame) = super::capture::grab(l.sel) else {
+                l.polls += 1;
+                if l.polls >= LONG_PATIENCE * 2 {
+                    finish = true;
+                }
+                break 'tick;
+            };
+            let h = frame.at.height().max(0) as usize;
+            if h == 0 {
+                break 'tick;
+            }
+            l.polls += 1;
+            if !frames_match(&l.last, &frame.px) {
+                l.last = frame.px;
+                l.calm = 0;
+                if l.polls < LONG_PATIENCE {
+                    break 'tick;
+                }
+            } else {
+                l.calm += 1;
+            }
+            if l.calm < LONG_CALM && l.polls < LONG_PATIENCE {
+                break 'tick;
+            }
+            // The page has come to rest: join what is new.
+            let step = l.st.feed(&l.last, h);
+            l.calm = 0;
+            l.polls = 0;
+            match step {
+                Step::Added(n) => {
+                    l.still = 0;
+                    l.frames += 1;
+                    let sel_h = l.sel.height().max(1) as usize;
+                    // The new rows are how far the page moved. Adapt the step
+                    // so consecutive frames keep sharing rows for a seamless join.
+                    l.notches = next_notches(n, sel_h, l.notches);
+                    if l.frames % 5 == 1 {
+                        crate::log::debug(&format!("long screenshot: frame {} added={n} notches={} height={}", l.frames, l.notches, l.st.height()));
+                    }
+                    if l.frames >= MAX_LONG_FRAMES {
+                        finish = true;
+                    } else {
+                        wheel_down(l.scroll_at, l.notches);
+                        redraw = true;
+                    }
+                }
+                Step::Still => {
+                    l.still += 1;
+                    // Nothing moved after several wheel turns: the page is at
+                    // its bottom, or cannot scroll at all. Stop either way so
+                    // picking never hangs on a static page.
+                    if l.still >= LONG_STILL {
+                        finish = true;
+                    } else {
+                        wheel_down(l.scroll_at, l.notches);
+                    }
+                }
+                Step::Lost => {
+                    crate::log::debug(&format!("long screenshot: no seam after wheel at frame {} (notches {})", l.frames, l.notches));
+                    finish = true;
+                }
+                Step::Full => finish = true,
             }
         }
-        l.frames += 1;
-        if l.frames % 5 == 1 {
-            crate::log::debug(&format!("long screenshot: frame {} step={step:?} notches={} height={}", l.frames, l.notches, l.st.height()));
-        }
-        if l.frames >= MAX_LONG_FRAMES {
+        if finish {
             self.finish_long();
-            return;
+        } else if redraw {
+            self.redraw();
         }
-        let (at, notches) = (l.scroll_at, l.notches);
-        wheel_down(at, notches);
-        self.redraw();
     }
 
     fn finish_long(&mut self) {
@@ -996,6 +1072,29 @@ fn dbg(text: &str) {
 
 fn overlaps(a: &RectI, b: RectI) -> bool {
     a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+}
+
+/// Where the progress pill can sit without being captured: the top or
+/// bottom edge of a screen, the selection's screen first. `None` when the
+/// selection covers every screen; then it stays hidden.
+fn pill_spot(screens: &[MonitorInfo], sel: RectI, size: (i32, i32), s: f32) -> Option<RectI> {
+    let (pw, ph) = size;
+    let cx = sel.left + sel.width() / 2;
+    let cy = sel.top + sel.height() / 2;
+    let margin = (16.0 * s) as i32;
+    let mut order: Vec<&MonitorInfo> = screens.iter().collect();
+    order.sort_by_key(|m| !m.rect.contains(cx, cy));
+    for m in order {
+        let r = m.rect;
+        let x = r.left + (r.width() - pw) / 2;
+        for top in [r.top + margin, r.bottom - margin - ph] {
+            let pill = RectI { left: x, top, right: x + pw, bottom: top + ph };
+            if pill.left >= r.left && pill.right <= r.right && pill.top >= r.top && pill.bottom <= r.bottom && !overlaps(&pill, sel) {
+                return Some(pill);
+            }
+        }
+    }
+    None
 }
 
 /// All dark: Windows gave nothing (a locked or detached desktop does that).
@@ -1307,6 +1406,22 @@ mod tests {
         // Always between one and six notches.
         assert_eq!(next_notches(600, 600, 1), 1);
         assert_eq!(next_notches(0, 600, 6), 6);
+    }
+
+    #[test]
+    fn the_progress_pill_never_sits_in_the_picture() {
+        let screen = |rect: RectI, primary: bool| MonitorInfo { id: "x".into(), rect, scale: 1.0, primary };
+        let one = [screen(SCREEN, true)];
+        // A selection leaving the top edge free: the pill goes there.
+        let sel = r(200, 100, 1200, 800);
+        let spot = pill_spot(&one, sel, (560, 64), 1.0).unwrap();
+        assert!(!overlaps(&spot, sel));
+        // Covering the whole screen: no place at all, so it stays hidden.
+        assert_eq!(pill_spot(&one, SCREEN, (560, 64), 1.0), None);
+        // A second screen always gives the pill a place outside the first.
+        let two = [screen(SCREEN, true), screen(r(1920, 0, 3840, 1080), false)];
+        let spot = pill_spot(&two, SCREEN, (560, 64), 1.0).unwrap();
+        assert!(spot.left >= 1920, "the other screen: {spot:?}");
     }
 
     #[test]

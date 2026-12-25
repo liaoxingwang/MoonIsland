@@ -16,8 +16,10 @@ const MAX_BYTES: usize = 80 << 20;
 pub enum Step {
     /// This many new rows at the bottom.
     Added(usize),
-    /// Nothing new: a click, or the overlap could not be found.
+    /// The very same picture again: the page has reached its bottom.
     Still,
+    /// The page moved, but no overlap with the last frame was found.
+    Lost,
     /// Too tall to keep going.
     Full,
 }
@@ -26,11 +28,13 @@ pub struct Stitcher {
     w: usize,
     canvas: Vec<u8>,
     h: usize,
+    /// Height of the last frame joined (the canvas' bottom rows).
+    last_h: usize,
 }
 
 impl Stitcher {
     pub fn new(width: i32) -> Stitcher {
-        Stitcher { w: width.max(1) as usize, canvas: Vec::new(), h: 0 }
+        Stitcher { w: width.max(1) as usize, canvas: Vec::new(), h: 0, last_h: 0 }
     }
 
     pub fn height(&self) -> usize {
@@ -40,23 +44,38 @@ impl Stitcher {
     /// Adds a `height`-row frame of this width, and says what was new.
     pub fn feed(&mut self, frame: &[u8], height: usize) -> Step {
         debug_assert_eq!(frame.len(), self.w * height * 4);
+        if height == 0 {
+            return Step::Still;
+        }
+        let row = self.w * 4;
         if self.h == 0 {
             if frame.len() > MAX_BYTES {
                 return Step::Full;
             }
             self.canvas.extend_from_slice(frame);
             self.h = height;
+            self.last_h = height;
             return Step::Added(height);
         }
-        let Some(skip) = overlap(&self.canvas, self.h, frame, height, self.w) else { return Step::Still };
-        if self.canvas.len() + skip * self.w * 4 > MAX_BYTES {
+        let prev_h = self.last_h.min(self.h);
+        let prev_from = (self.h - prev_h) * row;
+        let prev = &self.canvas[prev_from..prev_from + prev_h * row];
+        if prev_h == height && frames_match(prev, frame) {
+            return Step::Still;
+        }
+        let Some(skip) = overlap(prev, prev_h, frame, height, self.w) else { return Step::Lost };
+        if skip == 0 {
+            return Step::Still;
+        }
+        if self.canvas.len() + skip * row > MAX_BYTES {
             return Step::Full;
         }
         // The frame's rows below the overlap are the new ones.
-        let from = (height - skip) * self.w * 4;
+        let from = (height - skip) * row;
         self.canvas.extend_from_slice(&frame[from..]);
         self.h += skip;
-        if skip == 0 { Step::Still } else { Step::Added(skip) }
+        self.last_h = height;
+        Step::Added(skip)
     }
 
     /// The canvas as a picture of the region it was taken from.
@@ -65,75 +84,138 @@ impl Stitcher {
     }
 }
 
-/// How many rows of `frame` are already at the bottom of the canvas.
-/// `None`: nothing of the frame was there.
-fn overlap(canvas: &[u8], canvas_h: usize, frame: &[u8], frame_h: usize, w: usize) -> Option<usize> {
-    if frame_h <= LEAST_OVERLAP_ROWS {
-        return None;
+/// Two frames of a scrolling page look the same: the page has stopped.
+/// A blinking caret or a tiny animation changes a fraction of a percent
+/// of the pixels; scrolling changes most of them.
+pub fn frames_match(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
     }
-    // The very same picture: a click, or a page that stopped.
-    if canvas.len() >= frame.len() && canvas[canvas.len() - frame.len()..] == *frame {
-        return None;
+    if a == b {
+        return true;
     }
-    let row = w * 4;
-    // A cheap signature of a row: about sixteen of its pixels.
-    let sign = |px: &[u8]| -> u64 {
-        let mut h = 0xcbf2_9ce4_8422_2325u64;
-        let step = (row / 4).div_ceil(16).max(1) * 4;
-        let mut i = 0;
-        while i < row {
-            h ^= u64::from(px[i]);
-            h = h.wrapping_mul(0x100_0000_01b3);
-            i += step;
-        }
-        h
-    };
-    let frame_signs: Vec<u64> = (0..frame_h).map(|y| sign(&frame[y * row..(y + 1) * row])).collect();
-    let tail_h = frame_h.saturating_sub(1).min(canvas_h);
-    let tail: Vec<u64> = (0..tail_h).map(|y| sign(&canvas[(canvas_h - tail_h + y) * row..][..row])).collect();
-
-    // `skip` rows of the frame are new; the rest should match the canvas' end.
-    let mut best: Option<(usize, usize, usize)> = None;
-    for skip in 1..=frame_h - LEAST_OVERLAP_ROWS {
-        let shared = frame_h - skip;
-        if shared > tail_h {
-            continue;
-        }
-        let same = (0..shared).filter(|i| frame_signs[*i] == tail[tail_h - shared + i]).count();
-        // Nearly every row: a scroll; a few: a coincidence. The best
-        // share of a candidate wins: a true seam matches all its rows.
-        if same >= LEAST_OVERLAP_ROWS.min(shared) && same + 1 >= shared * 9 / 10 + 1 {
-            let better = best.is_none_or(|(_, s, sh)| same * sh > s * shared || (same * sh == s * shared && skip < sh));
-            if better {
-                best = Some((skip, same, shared));
+    let total = a.len() / 4;
+    if total == 0 {
+        return true;
+    }
+    let mut bad = 0usize;
+    for (p, q) in a.chunks_exact(4).zip(b.chunks_exact(4)) {
+        if (0..3).any(|k| p[k].abs_diff(q[k]) > 6) {
+            bad += 1;
+            if bad * 200 > total {
+                return false;
             }
         }
     }
-    let (skip, _, shared) = best?;
-    // The rows themselves, not just their signatures, where the seam is
-    // (the last row may be a footer that never moves).
-    let checks: Vec<usize> = if shared <= 2 { (0..shared).collect() } else { vec![0, shared / 2, shared - 2] };
-    for i in checks {
-        let a = &frame[i * row..][..row];
-        let b = &canvas[(canvas_h - shared + i) * row..][..row];
-        if !rows_agree(a, b) {
-            return None;
+    true
+}
+
+/// A row reduced to twelve sampled pixels with their channels rounded to
+/// sixteen shades: precise enough to tell rows apart, forgiving enough for
+/// anti-aliased text drawn a little differently after a scroll.
+fn row_key(row: &[u8], w: usize) -> [u64; 3] {
+    let mut key = [0u64; 3];
+    let samples = 12usize.min(w.max(1));
+    for s in 0..samples {
+        let x = if samples <= 1 { 0 } else { s * (w - 1) / (samples - 1) };
+        let p = &row[x * 4..x * 4 + 3];
+        let v = u64::from(p[0] >> 4) | (u64::from(p[1] >> 4) << 4) | (u64::from(p[2] >> 4) << 8);
+        let bit = s * 12;
+        let (word, off) = (bit / 64, bit % 64);
+        key[word] |= v << off;
+        if off + 12 > 64 {
+            key[word + 1] |= v >> (64 - off);
         }
+    }
+    key
+}
+
+/// How many rows at the bottom of `frame` are new: the top of the frame
+/// lines up with the bottom of `prev` shifted up by that many rows.
+/// `None`: no overlap found.
+fn overlap(prev: &[u8], prev_h: usize, frame: &[u8], frame_h: usize, w: usize) -> Option<usize> {
+    if frame_h <= LEAST_OVERLAP_ROWS + 1 || prev_h < frame_h {
+        return None;
+    }
+    let row = w * 4;
+    let cur: Vec<[u64; 3]> = (0..frame_h).map(|y| row_key(&frame[y * row..(y + 1) * row], w)).collect();
+    let before: Vec<[u64; 3]> = (0..prev_h).map(|y| row_key(&prev[y * row..(y + 1) * row], w)).collect();
+    // Rows that are exactly the same at the same screen height did not
+    // move: a sticky header, a footer, plain background. They say nothing
+    // about where the page went, so they are left out of the match.
+    let fixed: Vec<bool> = (0..frame_h).map(|y| frame[y * row..(y + 1) * row] == prev[y * row..(y + 1) * row]).collect();
+
+    // `skip` rows of the frame are new; the rest should match the previous
+    // frame shifted up by `skip`.
+    let mut best: Option<(usize, usize, usize)> = None;
+    for skip in 1..=frame_h - LEAST_OVERLAP_ROWS {
+        let shared = frame_h - skip;
+        if shared + skip > prev_h {
+            continue;
+        }
+        let mut same = 0usize;
+        let mut compared = 0usize;
+        for i in 0..shared {
+            if fixed[i] {
+                continue;
+            }
+            compared += 1;
+            if cur[i] == before[i + skip] {
+                same += 1;
+            }
+        }
+        // Nearly every moving row: a scroll; a few: a coincidence. The best
+        // share of a candidate wins: a true seam matches all its rows.
+        if compared < LEAST_OVERLAP_ROWS || same * 10 < compared * 9 {
+            continue;
+        }
+        let better = match best {
+            None => true,
+            Some((_, s, c)) => same * c > s * compared || (same * c == s * compared && compared > c),
+        };
+        if better {
+            best = Some((skip, same, compared));
+        }
+    }
+    let (skip, _, _) = best?;
+    let shared = frame_h - skip;
+    // The rows themselves, not just their samples, where the seam is.
+    let matching: Vec<usize> = (0..shared).filter(|&i| !fixed[i] && cur[i] == before[i + skip]).collect();
+    if matching.is_empty() {
+        return None;
+    }
+    let picks: Vec<usize> = if matching.len() <= 5 {
+        matching
+    } else {
+        (0..5).map(|n| matching[n * (matching.len() - 1) / 4]).collect()
+    };
+    let agree = picks
+        .iter()
+        .filter(|&&i| rows_agree(&frame[i * row..(i + 1) * row], &prev[(i + skip) * row..(i + skip + 1) * row]))
+        .count();
+    if agree * 2 < picks.len() {
+        return None;
     }
     Some(skip)
 }
 
-/// The same picture within a few shades (scrolling captions come and go).
+/// The same picture within a few shades (scrolling captions come and go,
+/// and subpixel text is drawn a little differently after a scroll).
 fn rows_agree(a: &[u8], b: &[u8]) -> bool {
-    let mut bad = 0;
-    let mut total = 0;
-    for (x, y) in a.chunks_exact(4).zip(b.chunks_exact(4)) {
-        total += 1;
-        if (0..3).any(|k| x[k].abs_diff(y[k]) > 2) {
+    if a.len() != b.len() || a.is_empty() {
+        return false;
+    }
+    let n = a.len() / 4;
+    let samples = n.min(32);
+    let mut bad = 0usize;
+    for s in 0..samples {
+        let x = if samples <= 1 { 0 } else { s * (n - 1) / (samples - 1) };
+        let (p, q) = (&a[x * 4..x * 4 + 3], &b[x * 4..x * 4 + 3]);
+        if (0..3).any(|k| p[k].abs_diff(q[k]) > 24) {
             bad += 1;
         }
     }
-    bad * 20 <= total
+    bad * 6 <= samples
 }
 
 #[cfg(test)]
@@ -187,7 +269,7 @@ mod tests {
         for p in other.chunks_exact_mut(4) {
             p[0] = p[0].wrapping_mul(7);
         }
-        assert_eq!(s.feed(&other, 40), Step::Still);
+        assert_eq!(s.feed(&other, 40), Step::Lost);
         assert_eq!(s.height(), 40);
     }
 
@@ -202,6 +284,40 @@ mod tests {
         let mut next = frame_of(&doc, 55, 100);
         next.extend_from_slice(&doc[0..W * 4]);
         assert_eq!(s.feed(&next, 101), Step::Added(55));
+    }
+
+    #[test]
+    fn a_sticky_header_is_ignored_and_the_page_still_joins() {
+        // Six fixed header rows on top of a page that scrolls down by 30.
+        let doc = page(220);
+        let header = frame_of(&doc, 0, 6);
+        let frame = |from: usize| {
+            let mut f = header.clone();
+            f.extend_from_slice(&frame_of(&doc, from, 94));
+            f
+        };
+        let mut s = Stitcher::new(W as i32);
+        assert_eq!(s.feed(&frame(0), 100), Step::Added(100));
+        assert_eq!(s.feed(&frame(30), 100), Step::Added(30));
+        assert_eq!(s.feed(&frame(60), 100), Step::Added(30));
+        assert_eq!(s.height(), 160);
+        // The header once at the top, then the page without holes.
+        let mut whole = header.clone();
+        whole.extend_from_slice(&doc[..154 * W * 4]);
+        assert_eq!(s.canvas, whole);
+    }
+
+    #[test]
+    fn a_small_caret_blink_does_not_look_like_scrolling() {
+        let doc = page(80);
+        let mut s = Stitcher::new(W as i32);
+        let first = frame_of(&doc, 0, 40);
+        assert_eq!(s.feed(&first, 40), Step::Added(40));
+        let mut second = first.clone();
+        // One pixel changes (a caret or a tiny animation).
+        second[3] ^= 0xFF;
+        assert_eq!(s.feed(&second, 40), Step::Still);
+        assert_eq!(s.height(), 40);
     }
 
     #[test]
@@ -225,7 +341,7 @@ mod tests {
             match s.feed(&make(fed * 2), 8) {
                 Step::Full => break,
                 Step::Added(n) => assert_eq!(n, expected, "one frame, then two rows a step"),
-                Step::Still => panic!("the test page moves every round"),
+                Step::Still | Step::Lost => panic!("the test page moves every round"),
             }
             fed += 1;
             assert!(fed < 100_000, "the cap was never reached");
