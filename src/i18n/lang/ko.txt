@@ -195,7 +195,6 @@ Install	설치
 Install and restart	설치 후 다시 시작
 Install update	업데이트 설치
 Installed apps	설치된 앱
-Installing. Windows asks for your permission for notifications…	설치 중입니다. Windows에서 알림 권한을 요청합니다…
 Installing…	설치 중…
 Into Word it needs Office or LibreOffice	Word로 변환하려면 Office 또는 LibreOffice가 필요합니다
 Into another format	다른 형식으로

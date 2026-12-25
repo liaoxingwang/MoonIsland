@@ -195,7 +195,6 @@ Install	Installer
 Install and restart	Installer et redémarrer
 Install update	Installer la mise à jour
 Installed apps	Applications installées
-Installing. Windows asks for your permission for notifications…	Installation. Windows vous demande l'autorisation pour les notifications…
 Installing…	Installation…
 Into Word it needs Office or LibreOffice	Pour Word, Office ou LibreOffice est nécessaire
 Into another format	Vers un autre format

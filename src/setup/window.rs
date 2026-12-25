@@ -329,7 +329,7 @@ impl Win {
     fn go(&mut self) {
         match self.page.clone() {
             Page::Install { dir, notifications } => {
-                let busy = if notifications { tr("Installing. Windows asks for your permission for notifications…") } else { tr("Installing…") };
+                let busy = tr("Installing…");
                 self.work(busy, move || installed_page(install::install(&dir, notifications)));
             }
             Page::Remove { dir, data } => self.work(tr("Removing. Windows may ask for your permission…"), move || removed_page(install::uninstall(&dir, data), data)),

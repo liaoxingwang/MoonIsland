@@ -195,7 +195,6 @@ Install	Instalar
 Install and restart	Instalar e reiniciar
 Install update	Instalar atualização
 Installed apps	Aplicativos instalados
-Installing. Windows asks for your permission for notifications…	Instalando. O Windows pede sua permissão para notificações…
 Installing…	Instalando…
 Into Word it needs Office or LibreOffice	Para Word, precisa do Office ou LibreOffice
 Into another format	Para outro formato

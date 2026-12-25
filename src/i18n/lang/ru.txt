@@ -195,7 +195,6 @@ Install	Установить
 Install and restart	Установить и перезапустить
 Install update	Установить обновление
 Installed apps	Установленные приложения
-Installing. Windows asks for your permission for notifications…	Установка. Windows запросит разрешение на уведомления…
 Installing…	Установка…
 Into Word it needs Office or LibreOffice	Для Word нужен Office или LibreOffice
 Into another format	В другой формат

@@ -21,6 +21,8 @@
 
 ### [⬇ Download MoonIsland-Setup.exe](https://github.com/liaoxingwang/MoonIsland/releases/latest/download/MoonIsland-Setup.exe)
 
+[国内高速镜像下载](https://gh-proxy.com/https://github.com/liaoxingwang/MoonIsland/releases/latest/download/MoonIsland-Setup.exe)
+
 ![The island opens with music, a reminder is typed, a file is dropped on the shelf, and the pointer goes along the dock](https://cdn.jsdelivr.net/gh/liaoxingwang/MoonIsland@master/docs/pictures/film.webp)
 
 </div>

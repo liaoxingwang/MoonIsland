@@ -5,6 +5,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use windows::Foundation::Numerics::{Matrix3x2, Vector2};
 use windows::UI::Composition::CompositionDrawingSurface;
@@ -21,7 +22,7 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT, DWRITE_MEASURING_MODE_NATURAL,
     DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
     DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP,
-    DWRITE_WORD_WRAPPING_WRAP, IDWriteFactory, IDWriteTextFormat, IDWriteTextLayout,
+    DWRITE_WORD_WRAPPING_WRAP, IDWriteFactory, IDWriteFont3, IDWriteFontFace3, IDWriteTextFormat, IDWriteTextLayout,
 };
 use windows::Win32::System::WinRT::Composition::ICompositionDrawingSurfaceInterop;
 use windows::Win32::UI::Shell::SHCreateMemStream;
@@ -66,6 +67,110 @@ enum Family {
     Text,
     Icon,
     Mono,
+}
+
+/// Font families that actually exist on this Windows build.
+///
+/// `Segoe Fluent Icons` and `Segoe UI Variable Text` ship with Windows 11;
+/// asking DirectWrite for them on Windows 10 silently falls back to a font
+/// without the private-use icon codepoints, drawing a row of empty boxes.
+/// Windows 10's `Segoe MDL2 Assets` covers all but one glyph we use.
+struct Fonts {
+    text: &'static [u16],
+    icon: &'static [u16],
+    /// The icon font's face, used to check a glyph exists before drawing it.
+    face: Option<IDWriteFontFace3>,
+}
+
+static FONTS: OnceLock<Fonts> = OnceLock::new();
+
+/// `w!` names are static NUL-terminated UTF-16 literals; keep them as slices
+/// so the cache is `Sync` across UI threads.
+fn wide(p: windows::core::PCWSTR) -> &'static [u16] {
+    unsafe {
+        let mut n = 0usize;
+        while *p.0.add(n) != 0 {
+            n += 1;
+        }
+        std::slice::from_raw_parts(p.0, n)
+    }
+}
+
+fn pcw(s: &'static [u16]) -> windows::core::PCWSTR {
+    windows::core::PCWSTR(s.as_ptr())
+}
+
+fn family_exists(dwrite: &IDWriteFactory, name: windows::core::PCWSTR) -> bool {
+    unsafe {
+        let mut col = None;
+        if dwrite.GetSystemFontCollection(&mut col, false).is_err() {
+            return false;
+        }
+        let Some(col) = col else { return false };
+        let mut index = 0u32;
+        let mut exists = windows::core::BOOL(0);
+        let _ = col.FindFamilyName(name, &mut index, &mut exists);
+        exists.0 != 0
+    }
+}
+
+fn icon_face(dwrite: &IDWriteFactory, name: windows::core::PCWSTR) -> Option<IDWriteFontFace3> {
+    unsafe {
+        let mut col = None;
+        dwrite.GetSystemFontCollection(&mut col, false).ok()?;
+        let col = col?;
+        let mut index = 0u32;
+        let mut exists = windows::core::BOOL(0);
+        col.FindFamilyName(name, &mut index, &mut exists).ok()?;
+        if exists.0 == 0 {
+            return None;
+        }
+        col.GetFontFamily(index)
+            .ok()?
+            .GetFirstMatchingFont(DWRITE_FONT_WEIGHT(400), DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL)
+            .ok()?
+            .cast::<IDWriteFont3>()
+            .ok()?
+            .CreateFontFace()
+            .ok()
+    }
+}
+
+fn fonts(dwrite: &IDWriteFactory) -> &'static Fonts {
+    FONTS.get_or_init(|| {
+        let fluent = crate::system::build() >= crate::system::WINDOWS_11_21H2 && family_exists(dwrite, w!("Segoe Fluent Icons"));
+        let icon = wide(if fluent {
+            w!("Segoe Fluent Icons")
+        } else if family_exists(dwrite, w!("Segoe MDL2 Assets")) {
+            w!("Segoe MDL2 Assets")
+        } else {
+            w!("Segoe UI Symbol")
+        });
+        let text = wide(if family_exists(dwrite, w!("Segoe UI Variable Text")) { w!("Segoe UI Variable Text") } else { w!("Segoe UI") });
+        let face = icon_face(dwrite, pcw(icon));
+        Fonts { text, icon, face }
+    })
+}
+
+/// A glyph that the active icon font can actually draw, or a usable stand-in.
+/// Prevents missing-glyph boxes on Windows 10 and older font shipments.
+fn icon_glyph(glyph: char, dwrite: &IDWriteFactory) -> char {
+    let f = fonts(dwrite);
+    // `\u{E733}` ("blocked app") was added in Segoe Fluent Icons and is
+    // absent from MDL2; MDL2's plain-app glyph is the closest substitute.
+    let want = if !fluent_icons() && glyph == '\u{E733}' { '\u{E71D}' } else { glyph };
+    let Some(face) = &f.face else { return want };
+    let code = want as u32;
+    let mut index = 0u16;
+    if unsafe { face.GetGlyphIndices(&code, 1, &mut index).is_ok() && index != 0 } {
+        return want;
+    }
+    // A glyph neither font has: fall back to MDL2's universal app glyph.
+    '\u{E71D}'
+}
+
+fn fluent_icons() -> bool {
+    crate::system::build() >= crate::system::WINDOWS_11_21H2
 }
 
 /// Text formats are cached by (size, weight, family, align, single line,
@@ -161,9 +266,10 @@ impl Painter<'_> {
         if let Some(f) = self.cache.formats.borrow().get(&key) {
             return Some(f.clone());
         }
+        let f = fonts(self.dwrite);
         let family = match fam {
-            Family::Text => w!("Segoe UI Variable Text"),
-            Family::Icon => w!("Segoe Fluent Icons"),
+            Family::Text => pcw(f.text),
+            Family::Icon => pcw(f.icon),
             Family::Mono => w!("Consolas"),
         };
         unsafe {
@@ -277,8 +383,9 @@ impl Painter<'_> {
         unsafe { self.ctx.DrawTextLayout(Vector2 { x, y }, lines, &self.brush, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT) }
     }
 
-    /// A Segoe Fluent Icons glyph centred in `r`.
+    /// An icon glyph centred in `r`, on the icon font available on this OS.
     pub fn icon(&mut self, glyph: char, r: RectF, size: f32, c: Rgba) {
+        let glyph = icon_glyph(glyph, self.dwrite);
         let mut buf = [0u8; 4];
         self.draw_string(glyph.encode_utf8(&mut buf), r, size, 400, Family::Icon, Align::Center, true, c);
     }
@@ -691,6 +798,35 @@ mod tests {
 
     fn drawn(dev: &ID2D1Device, scale: f32, offset: (i32, i32), f: &dyn Fn(&mut Painter)) -> Vec<u8> {
         shot::drawn(dev, (W, H), scale, offset, Rgba(0, 0, 0, 0), f)
+    }
+
+    #[test]
+    fn every_icon_glyph_we_draw_exists_in_the_active_icon_font() {
+        use windows::Win32::Graphics::DirectWrite::{DWRITE_FACTORY_TYPE_SHARED, DWriteCreateFactory};
+        let dwrite = unsafe { DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED) }.unwrap();
+        let f = fonts(&dwrite);
+        let Some(face) = &f.face else { return };
+        // Every private-use glyph referenced by the UI, including the one
+        // MDL2 lacks (`E733`), must resolve to a real glyph on this OS.
+        let used: &[u32] = &[
+            0xE701, 0xE702, 0xE704, 0xE706, 0xE708, 0xE709, 0xE70B, 0xE70D, 0xE70F, 0xE710, 0xE711, 0xE712, 0xE713, 0xE714, 0xE715,
+            0xE718, 0xE71A, 0xE71B, 0xE71D, 0xE71E, 0xE720, 0xE721, 0xE722, 0xE72B, 0xE72C, 0xE72D, 0xE72E, 0xE733, 0xE739, 0xE73A,
+            0xE73E, 0xE74D, 0xE74F, 0xE750, 0xE756, 0xE75B, 0xE765, 0xE767, 0xE768, 0xE769, 0xE76B, 0xE76C, 0xE774, 0xE776, 0xE77A,
+            0xE77F, 0xE783, 0xE787, 0xE790, 0xE7A6, 0xE7A7, 0xE7AC, 0xE7B8, 0xE7C2, 0xE7C3, 0xE7E7, 0xE7ED, 0xE7F4, 0xE7F5, 0xE7F6,
+            0xE7F8, 0xE7FC, 0xE80A, 0xE823, 0xE838, 0xE839, 0xE83E, 0xE83F, 0xE840, 0xE871, 0xE872, 0xE873, 0xE874, 0xE892, 0xE893,
+            0xE896, 0xE8A5, 0xE8A7, 0xE8A9, 0xE8AB, 0xE8B7, 0xE8BB, 0xE8BD, 0xE8D6, 0xE8EF, 0xE90F, 0xE916, 0xE91B, 0xE91F, 0xE943,
+            0xE946, 0xE96D, 0xE96E, 0xE96F, 0xE970, 0xE992, 0xE993, 0xE994, 0xE995, 0xE99A, 0xE9B9, 0xE9D9, 0xE9E9, 0xEA8F, 0xEA90,
+            0xEA93, 0xEB52, 0xEB9F, 0xEBC6, 0xEC0A, 0xEC15, 0xEC54, 0xECA5, 0xECAA, 0xED1E, 0xEF20,
+        ];
+        for &c in used {
+            let ch = char::from_u32(c).unwrap();
+            let got = icon_glyph(ch, &dwrite);
+            let mut index = 0u16;
+            let code = got as u32;
+            unsafe { face.GetGlyphIndices(&code, 1, &mut index) }.unwrap();
+            assert_ne!(index, 0, "glyph {c:04X} (mapped {:04X}) missing from the icon font", got as u32);
+        }
+        assert!(!fluent_icons() || f.icon == wide(w!("Segoe Fluent Icons")));
     }
 
     #[test]

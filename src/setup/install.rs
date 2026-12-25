@@ -167,9 +167,18 @@ pub fn install(dir: &Path, notifications: bool) -> Result<Option<Outcome>, Strin
     if let Err(e) = desktop_shortcut(dir) {
         log::debug(&format!("setup: no desktop shortcut: {e}"));
     }
-    let known = notifications.then(|| identity::register(dir, true));
+    // Start the app first. Notification identity needs a UAC prompt and an
+    // MSIX registration, which can take a long time on a fresh Windows:
+    // neither should hold up the first launch or leave the installer hanging.
     start(dir)?;
-    Ok(known)
+    if notifications {
+        let dir = dir.to_path_buf();
+        crate::net::spawn("setup-identity", move || {
+            let outcome = identity::register(&dir, true);
+            log::debug(&format!("setup: notification identity = {outcome:?}"));
+        });
+    }
+    Ok(None)
 }
 
 /// Takes the place of the app in `dir` and starts it. If that can't be done,

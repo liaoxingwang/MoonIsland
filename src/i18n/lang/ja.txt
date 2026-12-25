@@ -195,7 +195,6 @@ Install	インストール
 Install and restart	インストールして再起動
 Install update	更新をインストール
 Installed apps	インストールされているアプリ
-Installing. Windows asks for your permission for notifications…	インストール中です。Windows から通知の許可を求められます…
 Installing…	インストール中…
 Into Word it needs Office or LibreOffice	Word への変換には Office か LibreOffice が必要です
 Into another format	別の形式に

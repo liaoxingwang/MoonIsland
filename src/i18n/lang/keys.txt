@@ -216,7 +216,6 @@ Install
 Install and restart
 Install update
 Installed apps
-Installing. Windows asks for your permission for notifications…
 Installing…
 Into Word it needs Office or LibreOffice
 Into another format

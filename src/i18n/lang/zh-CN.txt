@@ -195,7 +195,6 @@ Install	安装
 Install and restart	安装并重启
 Install update	安装更新
 Installed apps	已安装的应用
-Installing. Windows asks for your permission for notifications…	正在安装。Windows 会请求通知权限…
 Installing…	正在安装…
 Into Word it needs Office or LibreOffice	转换为 Word 需要 Office 或 LibreOffice
 Into another format	转为其他格式

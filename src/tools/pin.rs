@@ -290,8 +290,22 @@ pub fn pin_file(file: PathBuf) {
     }
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let saved = dir.join(format!("pin-{stamp}-{}.png", std::process::id()));
-    if let Err(e) = std::fs::copy(&file, &saved) {
-        log::error(&format!("pin: copy failed: {e}"));
+    // The screenshot tool or a viewer can hold the source for a moment.
+    let mut copied = None;
+    for attempt in 0..6 {
+        match std::fs::copy(&file, &saved) {
+            Ok(_) => {
+                copied = Some(());
+                break;
+            }
+            Err(_) if attempt < 5 => std::thread::sleep(std::time::Duration::from_millis(150)),
+            Err(e) => {
+                log::error(&format!("pin: copy failed: {e}"));
+                return;
+            }
+        }
+    }
+    if copied.is_none() {
         return;
     }
     let entry = PinEntry { file: saved.to_string_lossy().into_owned(), x: -1, y: -1 };

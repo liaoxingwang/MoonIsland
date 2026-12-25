@@ -15,13 +15,13 @@ use std::path::Path;
 use windows::ApplicationModel::Package;
 use windows::Foundation::Uri;
 use windows::Management::Deployment::{AddPackageOptions, PackageManager};
-use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED};
+use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::Security::Cryptography::{
     CERT_CONTEXT, CERT_FIND_EXISTING, CERT_FIND_SUBJECT_STR_W, CERT_OPEN_STORE_FLAGS, CERT_STORE_ADD_REPLACE_EXISTING, CERT_STORE_OPEN_EXISTING_FLAG, CERT_STORE_PROV_SYSTEM_W,
     CERT_STORE_READONLY_FLAG, CERT_SYSTEM_STORE_LOCAL_MACHINE, CertAddEncodedCertificateToStore, CertCloseStore, CertOpenStore, CertCreateCertificateContext, CertDeleteCertificateFromStore,
     CertDuplicateCertificateContext, CertFindCertificateInStore, CertFreeCertificateContext, HCERTSTORE, PKCS_7_ASN_ENCODING, X509_ASN_ENCODING,
 };
-use windows::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
+use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
 use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
 use windows::core::{Error, HRESULT, HSTRING, PCWSTR, Result, w};
 
@@ -139,7 +139,15 @@ fn as_admin(arg: &str) -> Outcome {
             log::error(&format!("identity: elevation declined or failed: {outcome:?}"));
             return outcome;
         }
-        WaitForSingleObject(info.hProcess, INFINITE);
+        // Never wait forever: a hidden or declined UAC prompt must not leave
+        // the installer stuck, now that the app is already running.
+        let wait = WaitForSingleObject(info.hProcess, 90_000);
+        if wait != WAIT_OBJECT_0 {
+            let timed_out = wait == WAIT_TIMEOUT;
+            let _ = CloseHandle(info.hProcess);
+            log::error(&format!("identity: elevation {} (wait={wait:?})", if timed_out { "timed out" } else { "failed" }));
+            return Outcome::Failed(crate::i18n::tr("Windows didn't take the certificate").into());
+        }
         let mut code = 1;
         let _ = GetExitCodeProcess(info.hProcess, &mut code);
         let _ = CloseHandle(info.hProcess);
@@ -199,6 +207,8 @@ fn add(dir: &Path) -> Result<()> {
 /// Gives the exe in `dir` its identity; it counts from its next start on.
 /// `ask`: an administrator may be asked for.
 pub fn register(dir: &Path, ask: bool) -> Outcome {
+    // Runs on a background installer thread: ensure WinRT activation has COM.
+    let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
     // Sparse packages need Windows 10 2004 (19041). Older builds still run
     // MoonIsland; notifications fall back to UI Automation there.
     if !crate::system::sparse_package() {
