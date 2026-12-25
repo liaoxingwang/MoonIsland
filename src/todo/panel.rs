@@ -15,6 +15,7 @@ use crate::log;
 use crate::panels::{Ctx, Panel, PanelId};
 use crate::ui::field::Field;
 use crate::ui::hit::{Action, HitRegion};
+use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
 use crate::ui::painter::{Align, Painter, TextStyle};
 
 const WRITE_H: f32 = 32.0;
@@ -38,6 +39,8 @@ const GLYPH_UNFOLDED: char = '\u{E70D}';
 pub enum TodoAction {
     /// Type a new one.
     Write,
+    /// Commit the typed text (the `+` button).
+    Submit,
     /// Tick a task off, or open it again (its place in the list).
     Toggle(usize),
     Remove(usize),
@@ -92,6 +95,16 @@ impl TodoPanel {
         true
     }
 
+    /// Commit the line the user typed, from Enter or the `+` button.
+    fn submit(&mut self) {
+        let text = self.field.text.trim().to_string();
+        if self.add(&text, remind::now()) {
+            self.field.text.clear();
+        } else if !text.is_empty() {
+            log::debug(&format!("todo: could not add {text:?}"));
+        }
+    }
+
     fn toggle(&mut self, i: usize) {
         let Some(t) = self.items.get_mut(i) else { return };
         t.done = !t.done;
@@ -128,6 +141,8 @@ impl TodoPanel {
             p.text(w, RectF { x: r.x + r.w - 14.0 - when_w, w: when_w, ..r }, &st);
         }
         hits.push(HitRegion { rect: r, action: Action::Todo(TodoAction::Write), drag: false });
+        let plus = RectF { x: r.x, w: 28.0, ..r };
+        hits.push(HitRegion { rect: plus, action: Action::Todo(TodoAction::Submit), drag: false });
     }
 
     fn draw_task(&self, p: &mut Painter, row: RectF, seen: RectF, i: usize, now: i64, hits: &mut Vec<HitRegion>) {
@@ -229,6 +244,10 @@ impl Panel for TodoPanel {
         let Action::Todo(a) = a else { return false };
         match a {
             TodoAction::Write => self.field.focus(ctx.hwnd),
+            TodoAction::Submit => {
+                self.field.focus(ctx.hwnd);
+                self.submit();
+            }
             TodoAction::Toggle(i) => self.toggle(*i),
             TodoAction::Remove(i) => self.remove(*i),
             TodoAction::ShowDone => self.show_done = !self.show_done,
@@ -246,16 +265,22 @@ impl Panel for TodoPanel {
             return false;
         }
         match c {
-            '\r' => {
-                let text = self.field.text.clone();
-                if self.add(&text, remind::now()) {
-                    self.field.text.clear();
-                }
-            }
+            '\r' | '\n' => self.submit(),
             '\u{1b}' if self.field.text.is_empty() => self.field.release(),
             c => self.field.type_char(c),
         }
         true
+    }
+
+    fn on_key(&mut self, key: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY, _ctx: &mut Ctx) -> bool {
+        if !self.field.active() {
+            return false;
+        }
+        if key == VK_RETURN {
+            self.submit();
+            return true;
+        }
+        false
     }
 
     fn on_hover(&mut self, x: f32, y: f32) {

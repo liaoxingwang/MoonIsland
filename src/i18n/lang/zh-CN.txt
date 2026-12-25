@@ -1,4 +1,4 @@
-# 月亮岛 translations: 简体中文 (Chinese, Simplified) (zh-CN)
+﻿# 月亮岛 translations: 简体中文 (Chinese, Simplified) (zh-CN)
 #
 # One entry per line: the English text, exactly as in keys.txt, then ONE TAB, then the translation.
 # Keep every {} : a number or a name goes there. You may move it within the sentence,
@@ -731,5 +731,3 @@ Recording saved	录像已保存
 Couldn't record	无法录制
 Take one first	请先截一张图
 Calculator	计算器
-More tools	更多工具
-Back	返回

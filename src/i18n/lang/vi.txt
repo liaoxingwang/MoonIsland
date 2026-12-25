@@ -1,4 +1,4 @@
-# MoonIsland translations: Tiếng Việt (Vietnamese) (vi)
+﻿# MoonIsland translations: Tiếng Việt (Vietnamese) (vi)
 #
 # One entry per line: the English text, exactly as in keys.txt, then ONE TAB, then the translation.
 # Keep every {} : a number or a name goes there. You may move it within the sentence,
@@ -731,5 +731,3 @@ Recording saved	Đã lưu bản ghi
 Couldn't record	Không thể ghi
 Take one first	Chụp một ảnh trước
 Calculator	Máy tính
-More tools	Thêm công cụ
-Back	Quay lại

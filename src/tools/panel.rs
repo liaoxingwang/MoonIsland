@@ -46,7 +46,6 @@ const GLYPH_DONE: char = '\u{E73E}';
 pub const GLYPH_SHOT: char = '\u{E722}';
 pub const GLYPH_TROUBLE: char = '\u{E783}';
 const GLYPH_CALC: char = '\u{E9B9}';
-const GLYPH_TOOLS: char = '\u{E713}';
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ToolAction {
@@ -74,8 +73,6 @@ pub enum ToolAction {
     Calc,
     /// A calculator key.
     CalcKey(Key),
-    /// Open the other useful tools.
-    MoreTools,
     /// Back to the main Tools view.
     Back,
 }
@@ -85,7 +82,6 @@ enum View {
     #[default]
     Home,
     Calc,
-    Tools,
 }
 
 /// Where the converter is.
@@ -239,7 +235,6 @@ impl ToolsPanel {
         button(p, RectF { x: inner.x + w + GAP, y: y2, w, h: BUTTON_H }, Some(GLYPH_RECORD), label, ToolAction::Record, hits);
         let y3 = y2 + BUTTON_H + 6.0;
         button(p, RectF { x: inner.x, y: y3, w, h: BUTTON_H }, Some(GLYPH_CALC), tr("Calculator"), ToolAction::Calc, hits);
-        button(p, RectF { x: inner.x + w + GAP, y: y3, w, h: BUTTON_H }, Some(GLYPH_TOOLS), tr("More tools"), ToolAction::MoreTools, hits);
         let row = RectF { y: y3 + BUTTON_H + 10.0, h: (inner.y + inner.h - y3 - BUTTON_H - 10.0).max(0.0), ..inner };
         if self.shots.is_empty() {
             let st = TextStyle { size: 12.0, align: Align::Center, ..st };
@@ -348,35 +343,6 @@ impl ToolsPanel {
         }
     }
 
-    fn draw_tools(&mut self, p: &mut Painter, area: RectF, hits: &mut Vec<HitRegion>) {
-        let theme = p.theme.clone();
-        head(p, area, tr("More tools"));
-        corner(p, area, GLYPH_CLOSE, 11.0, ToolAction::Back, hits);
-        let inner = area.inset(PAD);
-        let top = inner.y + HEAD + 8.0;
-        let items: [(PanelId, &str); 6] = [
-            (PanelId::Notes, tr("Notes")),
-            (PanelId::Clipboard, tr("Clipboard")),
-            (PanelId::TaskMgr, tr("Task Manager")),
-            (PanelId::ScreenTime, tr("Screen time")),
-            (PanelId::Calendar, tr("Calendar")),
-            (PanelId::Search, tr("Search")),
-        ];
-        let gap = 8.0;
-        let w = (inner.w - gap) / 2.0;
-        let h = BUTTON_H;
-        let st = TextStyle { size: 12.5, weight: 600, color: theme.text, align: Align::Center, ..TextStyle::default() };
-        for (i, (id, label)) in items.iter().enumerate() {
-            let r = (i / 2) as f32;
-            let c = (i % 2) as f32;
-            let cell = RectF { x: inner.x + c * (w + gap), y: top + r * (h + gap), w, h };
-            p.round_rect(cell, h / 2.0, faint(theme.text, BUTTON_ALPHA));
-            p.text(label, cell, &st);
-            hits.push(HitRegion { rect: cell, action: Action::SelectTab(*id), drag: false });
-        }
-        button(p, RectF { x: inner.x, y: top + 3.0 * (h + gap), w, h }, None, tr("Calculator"), ToolAction::Calc, hits);
-        button(p, RectF { x: inner.x + w + gap, y: top + 3.0 * (h + gap), w, h }, None, tr("Back"), ToolAction::Back, hits);
-    }
 }
 
 /// A picture in the middle of `r`, whole.
@@ -450,7 +416,6 @@ impl Panel for ToolsPanel {
                 self.draw_convert(p, RectF { x: area.x + SHOT_W + GAP, w: area.w - SHOT_W - GAP, ..area }, hits);
             }
             View::Calc => self.draw_calc(p, area, hits),
-            View::Tools => self.draw_tools(p, area, hits),
         }
     }
 
@@ -508,10 +473,6 @@ impl Panel for ToolsPanel {
             }
             ToolAction::Calc => {
                 self.view = View::Calc;
-                return true;
-            }
-            ToolAction::MoreTools => {
-                self.view = View::Tools;
                 return true;
             }
             ToolAction::Back => {

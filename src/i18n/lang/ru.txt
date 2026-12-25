@@ -1,4 +1,4 @@
-# MoonIsland translations: Русский (Russian) (ru)
+﻿# MoonIsland translations: Русский (Russian) (ru)
 #
 # One entry per line: the English text, exactly as in keys.txt, then ONE TAB, then the translation.
 # Keep every {} : a number or a name goes there. You may move it within the sentence,
@@ -731,5 +731,3 @@ Recording saved	Запись сохранена
 Couldn't record	Не удалось записать
 Take one first	Сначала сделайте снимок
 Calculator	Калькулятор
-More tools	Другие инструменты
-Back	Назад

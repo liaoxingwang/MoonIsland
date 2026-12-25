@@ -1,4 +1,4 @@
-# MoonIsland translations: हिन्दी (Hindi) (hi)
+﻿# MoonIsland translations: हिन्दी (Hindi) (hi)
 #
 # One entry per line: the English text, exactly as in keys.txt, then ONE TAB, then the translation.
 # Keep every {} : a number or a name goes there. You may move it within the sentence,
@@ -731,5 +731,3 @@ Recording saved	रिकॉर्डिंग सहेजी गई
 Couldn't record	रिकॉर्ड नहीं हो सका
 Take one first	पहले एक स्क्रीनशॉट लें
 Calculator	कैलकुलेटर
-More tools	अधिक टूल
-Back	वापस

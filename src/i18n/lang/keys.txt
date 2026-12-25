@@ -38,7 +38,6 @@ Aurora
 Auto
 Auto-hide
 Automatic
-Back
 Background
 Battery opens
 Behaviour
@@ -297,7 +296,6 @@ More accessibility settings
 More apps
 More display settings
 More files
-More tools
 Mostly clear
 Mouse
 Move

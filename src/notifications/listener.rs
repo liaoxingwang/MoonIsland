@@ -12,7 +12,7 @@ use windows::UI::Notifications::Management::{UserNotificationListener, UserNotif
 use windows::UI::Notifications::{KnownNotificationBindings, NotificationKinds, UserNotification};
 use windows::Win32::Foundation::ERROR_INSUFFICIENT_BUFFER;
 use windows::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
-use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 
 use super::store::NotifItem;
 use crate::events::{AppEvent, EventSender};
@@ -64,7 +64,7 @@ impl Listener {
         let refresh = cmd.clone();
         let spawned = std::thread::Builder::new().name("notifications".into()).spawn(move || {
             unsafe {
-                let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+                let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             }
             if let Err(e) = run(&tx, &rx, refresh) {
                 log::debug(&format!("notifications listener stopped: {e}"));
@@ -97,7 +97,9 @@ impl Drop for Listener {
 
 fn run(tx: &EventSender, rx: &Receiver<Cmd>, refresh: Sender<Cmd>) -> windows::core::Result<()> {
     let l = UserNotificationListener::Current()?;
+    log::debug("notifications: listener current ok");
     let status = l.RequestAccessAsync()?.join()?;
+    log::debug(&format!("notifications: access status = {status:?}"));
     if status != UserNotificationListenerAccessStatus::Allowed {
         tx.send(AppEvent::NotificationAccess(false));
         return Ok(());
@@ -109,9 +111,10 @@ fn run(tx: &EventSender, rx: &Receiver<Cmd>, refresh: Sender<Cmd>) -> windows::c
         let _ = refresh.send(Cmd::Refresh);
         Ok(())
     });
-    let events = l.NotificationChanged(&handler).ok();
-    serve(&l, tx, rx, events.is_some());
-    if let Some(token) = events {
+    let events = l.NotificationChanged(&handler);
+    log::debug(&format!("notifications: change events = {}", events.is_ok()));
+    serve(&l, tx, rx, events.is_ok());
+    if let Ok(token) = events {
         let _ = l.RemoveNotificationChanged(token);
     }
     Ok(())
@@ -122,15 +125,21 @@ fn serve(l: &UserNotificationListener, tx: &EventSender, rx: &Receiver<Cmd>, eve
     log::debug(&format!("notifications: change events {}", if events { "on" } else { "off, polling" }));
     let mut active = true;
     let mut last = 0u64;
-    let mut send = |l: &UserNotificationListener| match read_all(l) {
-        Ok(items) => {
+    let mut send = |l: &UserNotificationListener| {
+        let items = match read_all(l) {
+            Ok(items) => Some(items),
+            Err(e) => {
+                log::debug(&format!("notifications read failed, using UI Automation: {e}"));
+                Some(read_toasts_uia())
+            }
+        };
+        if let Some(items) = items {
             let h = digest(&items);
             if h != last {
                 last = h;
                 tx.send(AppEvent::Notifications(items));
             }
         }
-        Err(e) => log::debug(&format!("notifications read failed: {e}")),
     };
     send(l);
     while let Some(cmd) = next(rx, (active && !events).then_some(Duration::from_millis(POLL_MS))) {
@@ -171,7 +180,20 @@ fn next(rx: &Receiver<Cmd>, wait: Option<Duration>) -> Option<Cmd> {
 }
 
 fn read_all(l: &UserNotificationListener) -> windows::core::Result<Vec<NotifItem>> {
-    let list = l.GetNotificationsAsync(NotificationKinds::Toast)?.join()?;
+    let op = match l.GetNotificationsAsync(NotificationKinds::Toast) {
+        Ok(op) => op,
+        Err(e) => {
+            log::debug(&format!("notifications: GetNotificationsAsync call failed: {e}"));
+            return Err(e);
+        }
+    };
+    let list = match op.join() {
+        Ok(list) => list,
+        Err(e) => {
+            log::debug(&format!("notifications: GetNotificationsAsync join failed: {e}"));
+            return Err(e);
+        }
+    };
     let mut out = Vec::new();
     for n in list {
         match to_item(&n) {
@@ -196,6 +218,81 @@ fn to_item(n: &UserNotification) -> windows::core::Result<NotifItem> {
     let (title, body) = split_text(&lines);
     let at_ms = winrt_time_to_unix_ms(n.CreationTime()?.universal_time);
     Ok(NotifItem { id: n.Id()?, aumid, app, title, body, at_ms })
+}
+
+/// Fallback for machines where the Windows notification broker fails to
+/// unmarshal `GetNotificationsAsync` (0x80040154): read the visible toast
+/// window through UI Automation instead.
+fn read_toasts_uia() -> Vec<NotifItem> {
+    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, TreeScope_Descendants};
+    use windows::core::Result;
+    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWindowTextW, IsWindowVisible};
+    use windows::core::BOOL;
+
+    unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let out = unsafe { &mut *(lparam.0 as *mut Vec<HWND>) };
+        let mut class = [0u16; 128];
+        let mut title = [0u16; 256];
+        unsafe {
+            let cl = GetClassNameW(hwnd, &mut class);
+            let tl = GetWindowTextW(hwnd, &mut title);
+            let class = String::from_utf16_lossy(&class[..cl as usize]);
+            let title = String::from_utf16_lossy(&title[..tl as usize]);
+            let toast = title.contains("新通知") || title.contains("New notification")
+                || title.contains("通知") || title.contains("Notification")
+                || class.contains("Toast");
+            if IsWindowVisible(hwnd).as_bool() && toast && title != "Windows 输入体验" {
+                out.push(hwnd);
+            }
+        }
+        BOOL(1)
+    }
+
+    let Ok(uia): Result<IUIAutomation> = (unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }) else {
+        return Vec::new();
+    };
+    let mut windows: Vec<HWND> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(collect), LPARAM(&mut windows as *mut _ as isize));
+    }
+    let Ok(true_condition) = (unsafe { uia.CreateTrueCondition() }) else {
+        return Vec::new();
+    };
+    let now = crate::clipboard::panel::now_unix_ms() as i64;
+    let mut out = Vec::new();
+    for hwnd in windows {
+        let Ok(root) = (unsafe { uia.ElementFromHandle(hwnd) }) else { continue };
+        let Ok(all) = (unsafe { root.FindAll(TreeScope_Descendants, &true_condition) }) else { continue };
+        let Ok(len) = (unsafe { all.Length() }) else { continue };
+        let mut lines: Vec<String> = Vec::new();
+        for i in 0..len.min(80) {
+            let Ok(el) = (unsafe { all.GetElement(i) }) else { continue };
+            let Ok(name) = (unsafe { el.CurrentName() }) else { continue };
+            let s = name.display().to_string();
+            let s = s.trim().to_string();
+            if s.is_empty() || s.len() > 300 { continue; }
+            if matches!(s.as_str(), "关闭" | "Close" | "打开" | "Open" | "清除" | "Clear" | "Dismiss" | "忽略" | "Ignore") { continue; }
+            if lines.iter().any(|x| x == &s) { continue; }
+            lines.push(s);
+        }
+        if lines.is_empty() { continue; }
+        let joined = lines.join(" ");
+        let app = if joined.contains("微信") || joined.contains("WeChat") { "微信" }
+            else if joined.contains("企业微信") || joined.contains("WXWork") { "企业微信" }
+            else { "通知" };
+        // A stable id from the content keeps polling from spamming the island.
+        let mut hash: u32 = 2166136261;
+        for b in joined.as_bytes() {
+            hash ^= *b as u32;
+            hash = hash.wrapping_mul(16777619);
+        }
+        let title = lines.remove(0);
+        let body = lines.join("\n");
+        out.push(NotifItem { id: hash, aumid: "uia-toast".into(), app: app.into(), title, body, at_ms: now });
+    }
+    out
 }
 
 fn digest(items: &[NotifItem]) -> u64 {

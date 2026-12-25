@@ -52,6 +52,8 @@ use windows::core::{Result, w};
 
 fn main() {
     log::install_panic_hook();
+    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+    log::debug(&format!("start version={} exe={exe}", env!("CARGO_PKG_VERSION")));
     if let Err(e) = run() {
         log::error(&format!("fatal: {e}"));
         std::process::exit(1);

@@ -1,4 +1,4 @@
-# MoonIsland translations: 한국어 (Korean) (ko)
+﻿# MoonIsland translations: 한국어 (Korean) (ko)
 #
 # One entry per line: the English text, exactly as in keys.txt, then ONE TAB, then the translation.
 # Keep every {} : a number or a name goes there. You may move it within the sentence,
@@ -731,5 +731,3 @@ Recording saved	녹화 저장됨
 Couldn't record	녹화할 수 없음
 Take one first	먼저 스크린샷 찍기
 Calculator	계산기
-More tools	추가 도구
-Back	뒤로

@@ -1,4 +1,4 @@
-# MoonIsland translations: 日本語 (Japanese) (ja)
+﻿# MoonIsland translations: 日本語 (Japanese) (ja)
 #
 # One entry per line: the English text, exactly as in keys.txt, then ONE TAB, then the translation.
 # Keep every {} : a number or a name goes there. You may move it within the sentence,
@@ -731,5 +731,3 @@ Recording saved	録画を保存しました
 Couldn't record	録画できませんでした
 Take one first	先にスクリーンショットを撮る
 Calculator	電卓
-More tools	その他のツール
-Back	戻る

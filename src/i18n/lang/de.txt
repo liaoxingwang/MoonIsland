@@ -1,4 +1,4 @@
-# MoonIsland translations: Deutsch (German) (de)
+﻿# MoonIsland translations: Deutsch (German) (de)
 #
 # One entry per line: the English text, exactly as in keys.txt, then ONE TAB, then the translation.
 # Keep every {} : a number or a name goes there. You may move it within the sentence,
@@ -731,5 +731,3 @@ Recording saved	Aufnahme gespeichert
 Couldn't record	Aufnahme nicht möglich
 Take one first	Erst eine aufnehmen
 Calculator	Rechner
-More tools	Weitere Werkzeuge
-Back	Zurück
