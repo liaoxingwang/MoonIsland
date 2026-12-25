@@ -21,7 +21,7 @@
 
 ### [⬇ Download MoonIsland-Setup.exe](https://github.com/liaoxingwang/MoonIsland/releases/latest/download/MoonIsland-Setup.exe)
 
-![The island opens with music, a reminder is typed, a file is dropped on the shelf, and the pointer goes along the dock](docs/pictures/film.webp)
+![The island opens with music, a reminder is typed, a file is dropped on the shelf, and the pointer goes along the dock](https://cdn.jsdelivr.net/gh/liaoxingwang/MoonIsland@master/docs/pictures/film.webp)
 
 </div>
 
@@ -37,7 +37,7 @@ settings and more. If you like, it also replaces the taskbar with a glass dock.
   a thin line over maximised windows. It can also hide completely until you
   point at it, which is good for OLED screens.
 
-![The closed island](docs/pictures/closed.png)
+![The closed island](https://cdn.jsdelivr.net/gh/liaoxingwang/MoonIsland@master/docs/pictures/closed.png)
 
 ## Contents
 
@@ -66,7 +66,7 @@ only one copy runs at a time, and each has its own settings.
 That's all. MoonIsland starts right away, and again each time you sign in. You
 can switch that off in Settings.
 
-<img src="docs/pictures/setup.png" width="520" alt="The setup window">
+<img src="https://cdn.jsdelivr.net/gh/liaoxingwang/MoonIsland@master/docs/pictures/setup.png" width="520" alt="The setup window">
 
 <details>
 <summary><b>What is that one permission for?</b></summary>
@@ -100,13 +100,13 @@ in **Settings, General**.
 
 | | |
 |---|---|
-| **Music**: whatever plays on your PC, with a seek bar, volume and, if you like, synced lyrics. The closed island can show the time beside the music.<br>![Music](docs/pictures/music.png) | **Search** (Alt+Space): apps, settings and files. With nothing typed, the last 10 things you opened.<br>![Search](docs/pictures/search.png) |
-| **AI**: ChatGPT, Claude, Gemini and others, one click away in your browser.<br>![AI](docs/pictures/ai.png) | **Calendar**: the month, and reminders. Write "call mum 6pm", and the island tells you then.<br>![Calendar](docs/pictures/calendar.png) |
-| **Notes**: write something down. It is saved by itself.<br>![Notes](docs/pictures/notes.png) | **File shelf**: drop files on the island, go to another folder or app, and drag them out again.<br>![File shelf](docs/pictures/shelf.png) |
-| **Widgets**: weather, your drives and a timer.<br>![Widgets](docs/pictures/widgets.png) | **Wallpapers**: sections such as Calm, Nature and Space, cut to your screen. "Daily" brings a new one every day.<br>![Wallpapers](docs/pictures/wallpapers.png) |
-| **Tools**: screenshots, and files into other formats.<br>![Tools](docs/pictures/tools.png) | **Task Manager**: what your PC is doing, and an ✕ to end an app.<br>![Task Manager](docs/pictures/taskmgr.png) |
-| **Screen time**: how long you used each app, today and in the last 7 days.<br>![Screen time](docs/pictures/screentime.png) | **Clipboard**: what you copied, to paste, pin, search or drag out.<br>![Clipboard](docs/pictures/clipboard.png) |
-| **Notifications**: the same ones as in Windows' notification centre. A small count on the closed island says how many are new; click one to open its app, or swipe it aside.<br>![Notifications](docs/pictures/notifications.png) | **Quick Controls**: volume, brightness, Wi-Fi, Bluetooth, night light and more.<br>![Quick Controls](docs/pictures/controls.png) |
+| **Music**: whatever plays on your PC, with a seek bar, volume and, if you like, synced lyrics. The closed island can show the time beside the music.<br>![Music](https://cdn.jsdelivr.net/gh/liaoxingwang/MoonIsland@master/docs/pictures/music.png) | **Search** (Alt+Space): apps, settings and files. With nothing typed, the last 10 things you opened.<br>![Search](https://cdn.jsdelivr.net/gh/liaoxingwang/MoonIsland@master/docs/pictures/search.png) |
+| **AI**: ChatGPT, Claude, Gemini and others, one click away in your browser.<br>![AI](https://cdn.jsdelivr.net/gh/liaoxingwang/MoonIsland@master/docs/pictures/ai.png) | **Calendar**: the month, and reminders. Write "call mum 6pm", and the island tells you then.<br>![Calendar](https://cdn.jsdelivr.net/gh/liaoxingwang/MoonIsland@master/docs/pictures/calendar.png) |
+| **Notes**: write something down. It is saved by itself.<br>![Notes](https://cdn.jsdelivr.net/gh/liaoxingwang/MoonIsland@master/docs/pictures/notes.png) | **File shelf**: drop files on the island, go to another folder or app, and drag them out again.<br>![File shelf](https://cdn.jsdelivr.net/gh/liaoxingwang/MoonIsland@master/docs/pictures/shelf.png) |
+| **Widgets**: weather, your drives and a timer.<br>![Widgets](https://cdn.jsdelivr.net/gh/liaoxingwang/MoonIsland@master/docs/pictures/widgets.png) | **Wallpapers**: sections such as Calm, Nature and Space, cut to your screen. "Daily" brings a new one every day.<br>![Wallpapers](https://cdn.jsdelivr.net/gh/liaoxingwang/MoonIsland@master/docs/pictures/wallpapers.png) |
+| **Tools**: screenshots, and files into other formats.<br>![Tools](https://cdn.jsdelivr.net/gh/liaoxingwang/MoonIsland@master/docs/pictures/tools.png) | **Task Manager**: what your PC is doing, and an ✕ to end an app.<br>![Task Manager](https://cdn.jsdelivr.net/gh/liaoxingwang/MoonIsland@master/docs/pictures/taskmgr.png) |
+| **Screen time**: how long you used each app, today and in the last 7 days.<br>![Screen time](https://cdn.jsdelivr.net/gh/liaoxingwang/MoonIsland@master/docs/pictures/screentime.png) | **Clipboard**: what you copied, to paste, pin, search or drag out.<br>![Clipboard](https://cdn.jsdelivr.net/gh/liaoxingwang/MoonIsland@master/docs/pictures/clipboard.png) |
+| **Notifications**: the same ones as in Windows' notification centre. A small count on the closed island says how many are new; click one to open its app, or swipe it aside.<br>![Notifications](https://cdn.jsdelivr.net/gh/liaoxingwang/MoonIsland@master/docs/pictures/notifications.png) | **Quick Controls**: volume, brightness, Wi-Fi, Bluetooth, night light and more.<br>![Quick Controls](https://cdn.jsdelivr.net/gh/liaoxingwang/MoonIsland@master/docs/pictures/controls.png) |
 
 **Todo**: tasks to tick off. Write "pay rent friday" and it gets that day; overdue ones turn red, and done ones fold away under "3 done".
 
@@ -200,7 +200,7 @@ desktop with a cable, is grey and comes last.
 
 ## The dock
 
-![The dock](docs/pictures/dock.png)
+![The dock](https://cdn.jsdelivr.net/gh/liaoxingwang/MoonIsland@master/docs/pictures/dock.png)
 
 Off at first. Switch it on in **Settings, Taskbar**, and it takes the place of
 Windows' taskbar:
