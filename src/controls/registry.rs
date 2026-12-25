@@ -65,8 +65,33 @@ mod tests {
     use windows::Win32::System::Registry::{RRF_RT_ANY, RegDeleteTreeW, RegGetValueW};
     use windows::core::w;
 
+    /// `reg.exe` is an external Windows tool; a restricted environment can
+    /// refuse to start it. The conversion itself is still tested below.
+    fn reg_exe_available() -> bool {
+        let Some(exe) = crate::controls::system::system32("reg.exe") else { return false };
+        Command::new(exe)
+            .args(["query", r"HKCU\Environment"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW.0)
+            .status()
+            .is_ok()
+    }
+
+    #[test]
+    fn reg_text_matches_registry_types() {
+        assert_eq!(as_text(REG_DWORD, &[1, 0, 0, 0]), ("REG_DWORD", "1".into()));
+        assert_eq!(as_text(REG_DWORD, &[0, 0, 0, 0x80]), ("REG_DWORD", "2147483648".into()));
+        assert_eq!(as_text(REG_BINARY, &[0x43, 0, 0xFF, 1]), ("REG_BINARY", "4300ff01".into()));
+    }
+
     #[test]
     fn both_ways_write_the_same() {
+        if !reg_exe_available() {
+            eprintln!("skipping reg.exe comparison: Windows' reg.exe can't be started here");
+            return;
+        }
         let key = w!(r"Software\MoonIsland test $a.b");
         let read = |name| {
             let (mut buf, mut len, mut kind) = ([0u8; 64], 64u32, REG_VALUE_TYPE(0));
