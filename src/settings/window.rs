@@ -13,7 +13,7 @@ use windows::UI::Composition::Desktop::DesktopWindowTarget;
 use windows::UI::Composition::{CompositionDrawingSurface, CompositionStretch, SpriteVisual};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
-    DWMSBT_MAINWINDOW, DWMWA_CAPTION_COLOR, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
+    DWMSBT_MAINWINDOW, DWMWA_CAPTION_COLOR, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_TEXT_COLOR,
     DwmExtendFrameIntoClientArea,
     DwmSetWindowAttribute,
 };
@@ -334,14 +334,21 @@ const SOLID: Rgba = Rgba(0x12, 0x10, 0x1C, 0xFF);
 /// Dark title bar and Windows 11's Mica behind the whole window.
 pub fn glass(hwnd: HWND) {
     unsafe {
-        let dark = BOOL(1);
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, (&dark as *const BOOL).cast(), size_of::<BOOL>() as u32);
-        // Older Windows 11 builds ignore these and keep the dark title bar.
-        for (attr, color) in [(DWMWA_CAPTION_COLOR, CAPTION), (DWMWA_TEXT_COLOR, CAPTION_TEXT)] {
-            let _ = DwmSetWindowAttribute(hwnd, attr, (&color as *const u32).cast(), size_of::<u32>() as u32);
+        if crate::system::dark_titlebar() {
+            let dark = BOOL(1);
+            let attr = windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(crate::system::dark_titlebar_attr() as i32);
+            let _ = DwmSetWindowAttribute(hwnd, attr, (&dark as *const BOOL).cast(), size_of::<BOOL>() as u32);
         }
-        let kind = DWMSBT_MAINWINDOW;
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &kind as *const _ as *const std::ffi::c_void, size_of_val(&kind) as u32);
+        // Windows 11 only: caption colours and Mica.
+        if crate::system::caption_color() {
+            for (attr, color) in [(DWMWA_CAPTION_COLOR, CAPTION), (DWMWA_TEXT_COLOR, CAPTION_TEXT)] {
+                let _ = DwmSetWindowAttribute(hwnd, attr, (&color as *const u32).cast(), size_of::<u32>() as u32);
+            }
+        }
+        if crate::system::mica() {
+            let kind = DWMSBT_MAINWINDOW;
+            let _ = DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &kind as *const _ as *const std::ffi::c_void, size_of_val(&kind) as u32);
+        }
         let m = MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 };
         let _ = DwmExtendFrameIntoClientArea(hwnd, &m);
     }

@@ -288,17 +288,24 @@ impl IslandVisual {
 
     pub fn set_theme(&mut self, t: &Theme) -> Result<()> {
         let c = &self.dev_compositor;
+        // CreateHostBackdropBrush is Windows 11 only; Windows 10 uses a denser
+        // translucent tint instead. Transparency off needs the same fallback.
+        let host_backdrop = crate::system::host_backdrop() && super::transparency_enabled();
         match t.backdrop {
-            // Transparency effects off: Windows would paint the blur as a flat
-            // colour, so show the desktop through a denser tint instead.
-            Backdrop::Glass if !super::transparency_enabled() => {
+            Backdrop::Glass if !host_backdrop => {
                 let tint: CompositionBrush = c.CreateColorBrushWithColor(color(super::glass_tint(t.tint, t.chosen)))?.cast()?;
                 self.backdrop.SetBrush(None::<&CompositionBrush>)?;
                 self.tint.SetBrush(&tint)?;
                 self.shoulders.set_brushes(&tint, None)?;
             }
             Backdrop::Glass => {
-                let back: CompositionBrush = c.CreateHostBackdropBrush()?.cast()?;
+                let back: CompositionBrush = match c.CreateHostBackdropBrush() {
+                    Ok(back) => back.cast()?,
+                    Err(e) => {
+                        crate::log::debug(&format!("render: host backdrop unavailable, using tint: {e}"));
+                        c.CreateColorBrushWithColor(color(super::glass_tint(t.tint, t.chosen)))?.cast()?
+                    }
+                };
                 let tint: CompositionBrush = c.CreateColorBrushWithColor(color(t.tint))?.cast()?;
                 self.backdrop.SetBrush(&back)?;
                 self.tint.SetBrush(&tint)?;

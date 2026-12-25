@@ -63,13 +63,15 @@ pub fn create() -> Result<HWND> {
         SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
         // Desktop windows must opt in before the compositor's host-backdrop
         // (blurred glass) brush shows anything but its flat fallback colour.
-        let on = windows::core::BOOL(1);
-        let _ = windows::Win32::Graphics::Dwm::DwmSetWindowAttribute(
-            hwnd,
-            windows::Win32::Graphics::Dwm::DWMWA_USE_HOSTBACKDROPBRUSH,
-            (&on as *const windows::core::BOOL).cast(),
-            size_of::<windows::core::BOOL>() as u32,
-        );
+        if crate::system::host_backdrop() {
+            let on = windows::core::BOOL(1);
+            let _ = windows::Win32::Graphics::Dwm::DwmSetWindowAttribute(
+                hwnd,
+                windows::Win32::Graphics::Dwm::DWMWA_USE_HOSTBACKDROPBRUSH,
+                (&on as *const windows::core::BOOL).cast(),
+                size_of::<windows::core::BOOL>() as u32,
+            );
+        }
         Ok(hwnd)
     }
 }

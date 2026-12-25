@@ -369,7 +369,7 @@ MoonIsland is running	MoonIsland đang chạy
 MoonIsland is still in use: {}	MoonIsland vẫn đang được sử dụng: {}
 MoonIsland is still running and couldn't be closed: {}	MoonIsland vẫn đang chạy và không thể đóng: {}
 MoonIsland isn't in that folder any more	MoonIsland không còn ở trong thư mục đó nữa
-MoonIsland needs Windows 11.	MoonIsland cần Windows 11.
+MoonIsland needs Windows 10 1809 or newer.	MoonIsland cần Windows 10 phiên bản 1809 trở lên.
 MoonIsland's controls on the island, or Windows' quick settings	Các điều khiển của MoonIsland trên island, hoặc cài đặt nhanh của Windows
 MoonIsland's own dock	Dock riêng của MoonIsland
 Popup time	Thời gian hiện popup

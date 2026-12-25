@@ -4,7 +4,7 @@
 
 # 月亮岛 (MoonIsland)
 
-**An aurora-glass Dynamic Island and dock for Windows 11. One small file, written in Rust.**
+**An aurora-glass Dynamic Island and dock for Windows 10 (1809+) and Windows 11. One small file, written in Rust.**
 
 > **月亮岛 MoonIsland** 采用赛博极光视觉体系（深墨紫玻璃 + 电光紫 `#7C5CFF` / 极光青 `#00F0D0`），
 > 11 套内置主题、图标、文案与包身份全部独立设计；完整保留灵动岛、玻璃 Dock、
@@ -16,7 +16,7 @@
 > 源码与发行版：[https://github.com/liaoxingwang/MoonIsland](https://github.com/liaoxingwang/MoonIsland)
 
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
-![Windows 11](https://img.shields.io/badge/Windows-11-0078D4)
+![Windows 10/11](https://img.shields.io/badge/Windows-10%201809%2B%20%7C%2011-0078D4)
 ![Aurora](https://img.shields.io/badge/theme-aurora-7C5CFF)
 
 ### [⬇ Download MoonIsland-Setup.exe](https://github.com/liaoxingwang/MoonIsland/releases/latest/download/MoonIsland-Setup.exe)
@@ -48,7 +48,12 @@ settings and more. If you like, it also replaces the taskbar with a glass dock.
 
 ## Install
 
-You need Windows 11. There are two ways. Pick one, not both:
+You need Windows 10 version 1809 (build 17763) or newer, including every
+Windows 11 build. Windows 11-only effects (Mica, rounded corners, host
+backdrop blur) and the signed sparse package for the notification broker
+(Windows 10 2004+) are enabled automatically when the OS supports them; older
+Windows 10 builds use the built-in glass fallback and UI Automation for
+notifications. There are two ways to install. Pick one, not both:
 only one copy runs at a time, and each has its own settings.
 
 ### With the setup file

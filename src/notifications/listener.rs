@@ -96,12 +96,36 @@ impl Drop for Listener {
 }
 
 fn run(tx: &EventSender, rx: &Receiver<Cmd>, refresh: Sender<Cmd>) -> windows::core::Result<()> {
-    let l = UserNotificationListener::Current()?;
+    let _ = &refresh;
+    if !crate::system::notification_listener() {
+        log::debug(&format!("notifications: listener unavailable on build {}, using UI Automation", crate::system::build()));
+        tx.send(AppEvent::NotificationAccess(false));
+        serve_uia(tx, rx);
+        return Ok(());
+    }
+    let l = match UserNotificationListener::Current() {
+        Ok(l) => l,
+        Err(e) => {
+            log::debug(&format!("notifications: listener current failed, using UI Automation: {e}"));
+            tx.send(AppEvent::NotificationAccess(false));
+            serve_uia(tx, rx);
+            return Ok(());
+        }
+    };
     log::debug("notifications: listener current ok");
-    let status = l.RequestAccessAsync()?.join()?;
+    let status = match l.RequestAccessAsync().and_then(|op| op.join()) {
+        Ok(status) => status,
+        Err(e) => {
+            log::debug(&format!("notifications: asking for access failed, using UI Automation: {e}"));
+            tx.send(AppEvent::NotificationAccess(false));
+            serve_uia(tx, rx);
+            return Ok(());
+        }
+    };
     log::debug(&format!("notifications: access status = {status:?}"));
     if status != UserNotificationListenerAccessStatus::Allowed {
         tx.send(AppEvent::NotificationAccess(false));
+        serve_uia(tx, rx);
         return Ok(());
     }
     tx.send(AppEvent::NotificationAccess(true));
@@ -163,6 +187,27 @@ fn serve(l: &UserNotificationListener, tx: &EventSender, rx: &Receiver<Cmd>, eve
             Cmd::Refresh | Cmd::Stop => {}
         }
         send(l);
+    }
+}
+
+/// Notifications without a package identity (Windows 10 1809–1909, or when
+/// the notification broker refuses access): read visible toasts periodically.
+fn serve_uia(tx: &EventSender, rx: &Receiver<Cmd>) {
+    let mut active = true;
+    let mut last = 0u64;
+    while let Some(cmd) = next(rx, active.then_some(Duration::from_millis(2000))) {
+        if let Cmd::Active(on) = cmd {
+            active = on;
+        }
+        if !active {
+            continue;
+        }
+        let items = read_toasts_uia();
+        let h = digest(&items);
+        if h != last {
+            last = h;
+            tx.send(AppEvent::Notifications(items));
+        }
     }
 }
 

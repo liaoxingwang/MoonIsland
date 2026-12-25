@@ -168,7 +168,9 @@ impl PreviewWindow {
         let on = BOOL(1);
         unsafe {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, island.0 as isize);
-            let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_HOSTBACKDROPBRUSH, (&on as *const BOOL).cast(), size_of::<BOOL>() as u32);
+            if crate::system::host_backdrop() {
+                let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_HOSTBACKDROPBRUSH, (&on as *const BOOL).cast(), size_of::<BOOL>() as u32);
+            }
         }
         let visual = IslandVisual::new(dev, hwnd).inspect_err(|_| unsafe {
             let _ = DestroyWindow(hwnd);

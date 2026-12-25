@@ -210,9 +210,11 @@ impl Peek {
             CreateWindowExW(ex, CLASS, w!("MoonIsland previews"), WS_POPUP, rect.left, rect.top, w, h, None, None, Some(GetModuleHandleW(None)?.into()), None)?
         };
         let built = (|| {
-            let on = BOOL(1);
-            unsafe {
-                let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_HOSTBACKDROPBRUSH, (&on as *const BOOL).cast(), size_of::<BOOL>() as u32);
+            if crate::system::host_backdrop() {
+                let on = BOOL(1);
+                unsafe {
+                    let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_HOSTBACKDROPBRUSH, (&on as *const BOOL).cast(), size_of::<BOOL>() as u32);
+                }
             }
             let mut visual = IslandVisual::beneath(dev, hwnd)?;
             visual.set_pace(super::pace());

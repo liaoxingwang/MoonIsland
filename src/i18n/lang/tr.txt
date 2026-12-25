@@ -385,7 +385,7 @@ MoonIsland is running	MoonIsland çalışıyor
 MoonIsland is still in use: {}	MoonIsland hâlâ kullanımda: {}
 MoonIsland is still running and couldn't be closed: {}	MoonIsland hâlâ çalışıyor ve kapatılamadı: {}
 MoonIsland isn't in that folder any more	MoonIsland artık o klasörde değil
-MoonIsland needs Windows 11.	MoonIsland için Windows 11 gerekir.
+MoonIsland needs Windows 10 1809 or newer.	MoonIsland için Windows 10 sürüm 1809 veya üzeri gerekir.
 MoonIsland's controls on the island, or Windows' quick settings	Adadaki MoonIsland denetimleri veya Windows hızlı ayarları
 MoonIsland's own dock	MoonIsland'ün kendi dock'u
 Popup time	Açılır pencere süresi

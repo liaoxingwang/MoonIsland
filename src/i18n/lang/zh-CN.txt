@@ -367,7 +367,7 @@ MoonIsland is running	月亮岛 正在运行
 MoonIsland is still in use: {}	月亮岛 仍在使用中：{}
 MoonIsland is still running and couldn't be closed: {}	月亮岛 仍在运行，无法关闭：{}
 MoonIsland isn't in that folder any more	月亮岛 已不在该文件夹中
-MoonIsland needs Windows 11.	月亮岛 需要 Windows 11。
+MoonIsland needs Windows 10 1809 or newer.	月亮岛 需要 Windows 10 1809 或更高版本。
 MoonIsland's controls on the island, or Windows' quick settings	灵动岛上的 月亮岛 控件，或 Windows 快速设置
 MoonIsland's own dock	月亮岛 自己的程序坞
 Popup time	弹窗时长

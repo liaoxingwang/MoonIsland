@@ -288,7 +288,7 @@ MoonIsland is running
 MoonIsland is still in use: {}
 MoonIsland is still running and couldn't be closed: {}
 MoonIsland isn't in that folder any more
-MoonIsland needs Windows 11.
+MoonIsland needs Windows 10 1809 or newer.
 MoonIsland's controls on the island, or Windows' quick settings
 MoonIsland's own dock
 More Bluetooth settings

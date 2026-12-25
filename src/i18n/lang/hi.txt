@@ -367,7 +367,7 @@ MoonIsland is running	MoonIsland चल रहा है
 MoonIsland is still in use: {}	MoonIsland अभी भी उपयोग में है: {}
 MoonIsland is still running and couldn't be closed: {}	MoonIsland अभी भी चल रहा है और बंद नहीं हो सका: {}
 MoonIsland isn't in that folder any more	MoonIsland अब उस फ़ोल्डर में नहीं है
-MoonIsland needs Windows 11.	MoonIsland के लिए Windows 11 चाहिए।
+MoonIsland needs Windows 10 1809 or newer.	MoonIsland के लिए Windows 10 संस्करण 1809 या नया चाहिए।
 MoonIsland's controls on the island, or Windows' quick settings	आइलैंड पर MoonIsland के नियंत्रण या Windows की त्वरित सेटिंग्स
 MoonIsland's own dock	MoonIsland का अपना डॉक
 Popup time	पॉपअप समय

@@ -367,7 +367,7 @@ MoonIsland is running	MoonIsland は実行中です
 MoonIsland is still in use: {}	MoonIsland はまだ使用中です：{}
 MoonIsland is still running and couldn't be closed: {}	MoonIsland はまだ実行中で、閉じられませんでした：{}
 MoonIsland isn't in that folder any more	MoonIsland はそのフォルダーにありません
-MoonIsland needs Windows 11.	MoonIsland には Windows 11 が必要です。
+MoonIsland needs Windows 10 1809 or newer.	MoonIsland には Windows 10 バージョン 1809 以降が必要です。
 MoonIsland's controls on the island, or Windows' quick settings	アイランドの MoonIsland コントロール、または Windows のクイック設定
 MoonIsland's own dock	MoonIsland 独自のドック
 Popup time	ポップアップの表示時間

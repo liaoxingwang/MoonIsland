@@ -367,7 +367,7 @@ MoonIsland is running	MoonIsland wird ausgeführt
 MoonIsland is still in use: {}	MoonIsland wird noch verwendet: {}
 MoonIsland is still running and couldn't be closed: {}	MoonIsland läuft noch und konnte nicht geschlossen werden: {}
 MoonIsland isn't in that folder any more	MoonIsland ist nicht mehr in diesem Ordner
-MoonIsland needs Windows 11.	MoonIsland erfordert Windows 11.
+MoonIsland needs Windows 10 1809 or newer.	MoonIsland erfordert Windows 10 Version 1809 oder neuer.
 MoonIsland's controls on the island, or Windows' quick settings	MoonIsland-Steuerelemente in der Insel oder die Schnelleinstellungen von Windows
 MoonIsland's own dock	Das eigene Dock von MoonIsland
 Popup time	Popup-Dauer

@@ -154,6 +154,9 @@ fn as_admin(arg: &str) -> Outcome {
 }
 
 fn registered() -> Vec<Package> {
+    if !crate::system::sparse_package() {
+        return Vec::new();
+    }
     let all = PackageManager::new().and_then(|m| m.FindPackagesByUserSecurityIdNamePublisher(&HSTRING::new(), &NAME.into(), &PUBLISHER.into()));
     all.map(|v| v.into_iter().collect()).unwrap_or_default()
 }
@@ -196,6 +199,12 @@ fn add(dir: &Path) -> Result<()> {
 /// Gives the exe in `dir` its identity; it counts from its next start on.
 /// `ask`: an administrator may be asked for.
 pub fn register(dir: &Path, ask: bool) -> Outcome {
+    // Sparse packages need Windows 10 2004 (19041). Older builds still run
+    // MoonIsland; notifications fall back to UI Automation there.
+    if !crate::system::sparse_package() {
+        log::debug(&format!("identity: sparse package unavailable on build {}", crate::system::build()));
+        return Outcome::Done;
+    }
     let found = registered();
     log::debug(&format!("identity: register dir={} ask={ask} packages={} trusted={}", dir.display(), found.len(), trusted()));
     for p in &found {
@@ -234,6 +243,9 @@ pub fn refresh(dir: &Path) {
 
 /// Takes it all back. The certificate stays if the administrator says No.
 pub fn unregister() {
+    if !crate::system::sparse_package() {
+        return;
+    }
     for p in registered() {
         let gone = p.Id().and_then(|i| i.FullName()).and_then(|n| PackageManager::new()?.RemovePackageAsync(&n)?.join());
         if let Err(e) = gone {

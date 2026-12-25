@@ -329,13 +329,15 @@ fn create_window(r: RectI) -> Result<HWND> {
             None,
         )?;
         // Opt in to the compositor's blurred host backdrop (the glass).
-        let on = BOOL(1);
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_USE_HOSTBACKDROPBRUSH,
-            (&on as *const BOOL).cast(),
-            size_of::<BOOL>() as u32,
-        );
+        if crate::system::host_backdrop() {
+            let on = BOOL(1);
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_USE_HOSTBACKDROPBRUSH,
+                (&on as *const BOOL).cast(),
+                size_of::<BOOL>() as u32,
+            );
+        }
         Ok(hwnd)
     }
 }

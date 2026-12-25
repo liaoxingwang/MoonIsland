@@ -43,8 +43,6 @@ const STYLE: WINDOW_STYLE = WINDOW_STYLE(WS_OVERLAPPED.0 | WS_CAPTION.0 | WS_SYS
 const WM_DONE: u32 = WM_APP + 1;
 /// Close the window (once nothing of it is running any more).
 const WM_LEAVE: u32 = WM_APP + 2;
-/// The first Windows 11.
-const WINDOWS_11: u32 = 22000;
 const WHITE: Rgba = Rgba(0xFF, 0xFF, 0xFF, 0xFF);
 const INK: Rgba = Rgba(0x10, 0x10, 0x12, 0xFF);
 
@@ -65,10 +63,7 @@ pub enum Page {
 
 impl Page {
     pub fn install() -> Page {
-        if build() < WINDOWS_11 {
-            return Page::Trouble(tr("MoonIsland needs Windows 11.").into());
-        }
-        Page::Install { dir: install::default_dir(), notifications: true }
+        page_for_build(crate::system::build())
     }
 
     pub fn remove(dir: PathBuf) -> Page {
@@ -86,12 +81,13 @@ impl Page {
     }
 }
 
-fn build() -> u32 {
-    use windows::Wdk::System::SystemServices::RtlGetVersion;
-    use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
-    let mut v = OSVERSIONINFOW { dwOSVersionInfoSize: size_of::<OSVERSIONINFOW>() as u32, ..Default::default() };
-    let _ = unsafe { RtlGetVersion(&mut v) };
-    v.dwBuildNumber
+/// The setup's first page for a given OS build. Kept separate from `install()`
+/// so the older-Windows path is covered by tests on any build.
+fn page_for_build(build: u32) -> Page {
+    if build < crate::system::WINDOWS_10_1809 {
+        return Page::Trouble(tr("MoonIsland needs Windows 10 1809 or newer.").into());
+    }
+    Page::Install { dir: install::default_dir(), notifications: true }
 }
 
 fn installed_page(done: std::result::Result<Option<Outcome>, String>) -> Page {
@@ -509,6 +505,15 @@ mod tests {
     fn the_app_runs_even_without_notifications() {
         assert!(matches!(installed_page(Ok(Some(Outcome::Failed("no".into())))), Page::Done(_, t) if t.contains("no. You can do it later")));
         assert!(matches!(installed_page(Err("full".into())), Page::Trouble(t) if t == "full"));
-        assert!(build() >= 10000);
+        assert!(crate::system::build() >= crate::system::WINDOWS_10_1809);
+        assert!(matches!(Page::install(), Page::Install { notifications: true, .. }));
+    }
+
+    #[test]
+    fn old_windows_gets_a_clear_message_instead_of_an_install_button() {
+        assert!(matches!(page_for_build(9600), Page::Trouble(t) if t.contains("Windows 10 1809")));
+        assert!(matches!(page_for_build(17134), Page::Trouble(t) if t.contains("Windows 10 1809")));
+        assert!(matches!(page_for_build(crate::system::WINDOWS_10_1809), Page::Install { notifications: true, .. }));
+        assert!(matches!(page_for_build(26100), Page::Install { notifications: true, .. }));
     }
 }

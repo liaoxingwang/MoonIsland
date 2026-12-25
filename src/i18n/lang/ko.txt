@@ -367,7 +367,7 @@ MoonIsland is running	MoonIsland가 실행 중입니다
 MoonIsland is still in use: {}	MoonIsland가 아직 사용 중입니다: {}
 MoonIsland is still running and couldn't be closed: {}	MoonIsland가 아직 실행 중이며 닫을 수 없습니다: {}
 MoonIsland isn't in that folder any more	MoonIsland가 더 이상 그 폴더에 없습니다
-MoonIsland needs Windows 11.	MoonIsland를 사용하려면 Windows 11이 필요합니다.
+MoonIsland needs Windows 10 1809 or newer.	MoonIsland를 사용하려면 Windows 10 1809 이상이 필요합니다.
 MoonIsland's controls on the island, or Windows' quick settings	아일랜드의 MoonIsland 컨트롤 또는 Windows 빠른 설정
 MoonIsland's own dock	MoonIsland 전용 독
 Popup time	팝업 표시 시간

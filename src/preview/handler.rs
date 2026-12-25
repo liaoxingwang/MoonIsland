@@ -180,8 +180,10 @@ unsafe fn show(clsid: &GUID, path: &str, r: RECT, stop: &AtomicBool, up: &Atomic
         })();
         match made {
             Ok(handler) if !stop.load(Ordering::SeqCst) => {
-                let round = DWMWCP_ROUNDSMALL;
-                let _ = DwmSetWindowAttribute(host, DWMWA_WINDOW_CORNER_PREFERENCE, (&round as *const DWM_WINDOW_CORNER_PREFERENCE).cast(), size_of_val(&round) as u32);
+                if crate::system::rounded_corners() {
+                    let round = DWMWCP_ROUNDSMALL;
+                    let _ = DwmSetWindowAttribute(host, DWMWA_WINDOW_CORNER_PREFERENCE, (&round as *const DWM_WINDOW_CORNER_PREFERENCE).cast(), size_of_val(&round) as u32);
+                }
                 let _ = SetWindowPos(host, Some(HWND_TOPMOST), r.left, r.top, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
                 up.store(host.0 as isize, Ordering::SeqCst);
                 Ok((host, handler))

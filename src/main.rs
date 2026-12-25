@@ -26,6 +26,7 @@ mod shelf;
 mod setup;
 mod store;
 mod support;
+mod system;
 mod taskbar;
 mod popups;
 mod presence;
@@ -53,7 +54,25 @@ use windows::core::{Result, w};
 fn main() {
     log::install_panic_hook();
     let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
-    log::debug(&format!("start version={} exe={exe}", env!("CARGO_PKG_VERSION")));
+    log::debug(&format!(
+        "start version={} os={} exe={exe}",
+        env!("CARGO_PKG_VERSION"),
+        system::describe()
+    ));
+    if !system::supported() {
+        log::error(&format!("unsupported OS build {}", system::build()));
+        unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::{MB_ICONWARNING, MB_OK, MessageBoxW};
+            use windows::core::w;
+            let _ = MessageBoxW(
+                None,
+                w!("MoonIsland requires Windows 10 version 1809 (build 17763) or newer.\n月亮岛需要 Windows 10 1809 或更高版本。"),
+                w!("MoonIsland / 月亮岛"),
+                MB_OK | MB_ICONWARNING,
+            );
+        }
+        std::process::exit(2);
+    }
     if let Err(e) = run() {
         log::error(&format!("fatal: {e}"));
         std::process::exit(1);
