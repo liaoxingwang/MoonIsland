@@ -67,6 +67,7 @@ impl IDropTarget_Impl for Target_Impl {
         let shelf = SHELF.load(Ordering::Relaxed);
         self.convert.store(convert, Ordering::Relaxed);
         self.good.store(convert || (shelf && !files.is_empty()), Ordering::Relaxed);
+        log::debug(&format!("island: drag enter files={} shelf={shelf} tools={} good={} at={},{}", files.len(), TOOLS.load(Ordering::Relaxed), self.good.load(Ordering::Relaxed), pt.x, pt.y));
         if convert && !shelf {
             self.tx.send(AppEvent::Tool(tools::News::DragIn));
         }
@@ -92,6 +93,7 @@ impl IDropTarget_Impl for Target_Impl {
             return Ok(());
         }
         let files = data.as_ref().map(dropped_files).unwrap_or_default();
+        log::debug(&format!("island: drop files={} shelf={}", files.len(), SHELF.load(Ordering::Relaxed)));
         self.tx.send(if SHELF.load(Ordering::Relaxed) {
             AppEvent::Shelf(News::Dropped { files, x: pt.x, y: pt.y, convert: self.convert.load(Ordering::Relaxed) })
         } else {
@@ -106,7 +108,9 @@ pub fn accept(hwnd: HWND, tx: EventSender) {
     let (good, convert) = (AtomicBool::new(false), AtomicBool::new(false));
     let target: IDropTarget = Target { tx, good, convert, x: AtomicI32::new(0), y: AtomicI32::new(0) }.into();
     if let Err(e) = unsafe { RegisterDragDrop(hwnd, &target) } {
-        log::debug(&format!("island: no drops: {e}"));
+        log::error(&format!("island: no drops: {e}"));
+    } else {
+        log::debug("island: drag-drop registered");
     }
 }
 

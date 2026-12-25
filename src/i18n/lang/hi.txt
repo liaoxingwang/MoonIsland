@@ -38,6 +38,7 @@ Auto-hide	स्वतः छिपाएँ
 Background	पृष्ठभूमि
 Battery opens	बैटरी क्लिक पर खुले
 Behaviour	व्यवहार
+F1	F1
 Void	काला
 Bluetooth	Bluetooth
 Bluetooth and devices	Bluetooth और डिवाइस
@@ -728,6 +729,6 @@ Pin to desktop	डेस्कटॉप पर पिन करें
 Record screen	स्क्रीन रिकॉर्ड करें
 Stop recording	रिकॉर्डिंग रोकें
 Recording saved	रिकॉर्डिंग सहेजी गई
+Recording started	Recording, click again to stop
 Couldn't record	रिकॉर्ड नहीं हो सका
-Take one first	पहले एक स्क्रीनशॉट लें
 Calculator	कैलकुलेटर

@@ -38,6 +38,7 @@ Auto-hide	Masquage auto
 Background	Arrière-plan
 Battery opens	La batterie ouvre
 Behaviour	Comportement
+F1	F1
 Void	Noir
 Bluetooth	Bluetooth
 Bluetooth and devices	Bluetooth et appareils
@@ -728,6 +729,6 @@ Pin to desktop	Épingler au bureau
 Record screen	Enregistrer l'écran
 Stop recording	Arrêter l'enregistrement
 Recording saved	Enregistrement enregistré
+Recording started	Recording, click again to stop
 Couldn't record	Impossible d'enregistrer
-Take one first	Prenez-en une d'abord
 Calculator	Calculatrice

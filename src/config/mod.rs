@@ -798,7 +798,7 @@ pub struct ScreenshotsCfg {
 
 impl Default for ScreenshotsCfg {
     fn default() -> Self {
-        Self { key: Hotkey::parse("ctrl+printscreen").unwrap_or_default(), copy: true }
+        Self { key: Hotkey::parse("f1").unwrap_or_default(), copy: true }
     }
 }
 

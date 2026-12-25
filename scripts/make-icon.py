@@ -136,7 +136,9 @@ def draw(size):
 def main():
     frames = [draw(s) for s in ICO_SIZES]
     big = frames[-1]
-    big.save(os.path.join(ROOT, "res", "moonisland.ico"), sizes=[(s, s) for s in ICO_SIZES], append_images=frames[:-1])
+    # BMP/DIB frames: Windows' LoadIconW and Explorer taskbar render these at
+    # every size; PNG-compressed ICO frames turn into a blank grey square.
+    big.save(os.path.join(ROOT, "res", "moonisland.ico"), sizes=[(s, s) for s in ICO_SIZES], append_images=frames[:-1], bitmap_format="bmp")
     big.save(os.path.join(ROOT, "res", "moonisland-preview.png"))
     assets = os.path.join(ROOT, "package", "content", "Assets")
     draw(150).save(os.path.join(assets, "logo.png"))

@@ -39,6 +39,7 @@ Auto-hide	Otomatik gizle
 Background	Arka plan
 Battery opens	Pil simgesi şunu açar
 Behaviour	Davranış
+F1	F1
 Void	Siyah
 Bluetooth	Bluetooth
 Bluetooth and devices	Bluetooth ve cihazlar
@@ -728,6 +729,6 @@ Pin to desktop	Masaüstüne sabitle
 Record screen	Ekranı kaydet
 Stop recording	Kaydı durdur
 Recording saved	Kayıt kaydedildi
+Recording started	Recording, click again to stop
 Couldn't record	Kaydedilemedi
-Take one first	Önce bir ekran görüntüsü alın
 Calculator	Hesap makinesi

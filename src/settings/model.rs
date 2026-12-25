@@ -18,7 +18,7 @@ fn panel_words(id: PanelId) -> &'static str {
 }
 
 pub const SEARCH_KEYS: &[(&str, &str)] = &[("alt+space", k!("Alt+Space")), ("ctrl+space", k!("Ctrl+Space")), ("off", k!("Off"))];
-pub const SHOT_KEYS: &[(&str, &str)] = &[("ctrl+printscreen", k!("Ctrl+Print Screen")), ("ctrl+shift+s", k!("Ctrl+Shift+S")), ("off", k!("Off"))];
+pub const SHOT_KEYS: &[(&str, &str)] = &[("f1", k!("F1")), ("ctrl+printscreen", k!("Ctrl+Print Screen")), ("ctrl+shift+s", k!("Ctrl+Shift+S")), ("off", k!("Off"))];
 
 pub enum Control {
     Toggle { table: &'static str, key: &'static str, get: fn(&Config) -> bool },

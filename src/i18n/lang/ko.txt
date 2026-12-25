@@ -38,6 +38,7 @@ Auto-hide	자동 숨기기
 Background	배경
 Battery opens	배터리 클릭 시
 Behaviour	동작
+F1	F1
 Void	검정
 Bluetooth	Bluetooth
 Bluetooth and devices	Bluetooth 및 장치
@@ -728,6 +729,6 @@ Pin to desktop	바탕 화면에 고정
 Record screen	화면 녹화
 Stop recording	녹화 중지
 Recording saved	녹화 저장됨
+Recording started	Recording, click again to stop
 Couldn't record	녹화할 수 없음
-Take one first	먼저 스크린샷 찍기
 Calculator	계산기

@@ -109,6 +109,8 @@ pub struct ToolsPanel {
     popups: Vec<PopupKind>,
     view: View,
     calc: Calculator,
+    /// Take an area screenshot, then pin it to the desktop.
+    pin_next: bool,
 }
 
 fn faint(c: Rgba, a: u8) -> Rgba {
@@ -429,13 +431,19 @@ impl Panel for ToolsPanel {
                     log::debug(&format!("pin: {}", file.display()));
                     pin::pin_file(file.clone());
                 } else {
-                    self.popups.push(PopupKind::Note { glyph: GLYPH_TROUBLE, title: tr("No screenshot").into(), detail: tr("Take one first").into() });
+                    // No screenshot yet: take one, then pin it automatically.
+                    self.pin_next = true;
+                    ctx.tx.send(AppEvent::Screenshot { whole: false });
                 }
             }
             ToolAction::Record => {
-                if let Err(e) = record::toggle(ctx.tx.clone()) {
-                    log::error(&format!("record: {e}"));
-                    self.popups.push(PopupKind::Note { glyph: GLYPH_TROUBLE, title: tr("Couldn't record").into(), detail: e.into() });
+                match record::toggle(ctx.tx.clone()) {
+                    Ok(true) => self.popups.push(PopupKind::Note { glyph: GLYPH_RECORD, title: tr("Recording started").into(), detail: String::new() }),
+                    Ok(false) => {}
+                    Err(e) => {
+                        log::error(&format!("record: {e}"));
+                        self.popups.push(PopupKind::Note { glyph: GLYPH_TROUBLE, title: tr("Couldn't record").into(), detail: e.into() });
+                    }
                 }
                 return true;
             }
@@ -512,6 +520,13 @@ impl Panel for ToolsPanel {
             News::Shots(list) => {
                 let load = |t: &capture::Thumb| upload_pbgra(ctx.dev, t.size.0, t.size.1, &t.px).ok().map(|b| (t.file.clone(), b, t.size));
                 self.shots = list.iter().filter_map(load).collect();
+                if self.pin_next {
+                    if let Some((file, ..)) = self.shots.first() {
+                        self.pin_next = false;
+                        log::debug(&format!("pin: {}", file.display()));
+                        pin::pin_file(file.clone());
+                    }
+                }
                 true
             }
             News::Progress { job, part } => self.on_progress(*job, *part),

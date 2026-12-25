@@ -284,6 +284,8 @@ pub enum Action {
     Undo,
     Redo,
     Long,
+    /// Pin this shot to the desktop.
+    Pin,
     Done,
     Cancel,
 }
@@ -322,6 +324,7 @@ pub fn toolbar(sel: RectF, screen: RectF, s: f32) -> Toolbar {
     put(&mut items, &mut x, btn, gap, Action::Redo);
     x += group - gap;
     put(&mut items, &mut x, btn, gap * 2.0, Action::Long);
+    put(&mut items, &mut x, btn, gap, Action::Pin);
     put(&mut items, &mut x, btn, gap, Action::Done);
     put(&mut items, &mut x, btn, 0.0, Action::Cancel);
     let w = x + 2.0 * pad - gap;
@@ -471,7 +474,7 @@ mod tests {
     fn each_button_is_where_it_is_drawn() {
         let screen = RectF { x: 0.0, y: 0.0, w: 1920.0, h: 1080.0 };
         let tb = toolbar(RectF { x: 400.0, y: 300.0, w: 300.0, h: 200.0 }, screen, 1.0);
-        assert_eq!(tb.items.len(), TOOLS.len() + COLORS.len() + 5, "tools, colours, undo, redo, long, done, cancel");
+        assert_eq!(tb.items.len(), TOOLS.len() + COLORS.len() + 6, "tools, colours, undo, redo, long, pin, done, cancel");
         let at = |a: Action| tb.items.iter().find(|(_, x)| *x == a).map(|(r, _)| (r.x + r.w / 2.0, r.y + r.h / 2.0)).unwrap();
         assert_eq!(tb.hit(at(Action::Done)), Some(Action::Done));
         assert_eq!(tb.hit(at(Action::Color(4))), Some(Action::Color(4)));

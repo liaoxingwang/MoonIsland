@@ -20,11 +20,11 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, SetFocus, VK_CONTROL, VK_ESCAPE, VK_RETURN,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, HWND_TOPMOST, IDC_CROSS,
-    KBDLLHOOKSTRUCT, KillTimer, LoadCursorW, PostMessageW, RegisterClassExW, SWP_SHOWWINDOW, SetForegroundWindow, SetTimer,
+    CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_EXSTYLE, GWLP_USERDATA, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, HWND_TOPMOST, IDC_CROSS,
+    KBDLLHOOKSTRUCT, KillTimer, LoadCursorW, PostMessageW, RegisterClassExW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetForegroundWindow, SetTimer,
     SetWindowLongPtrW, SetWindowPos, WA_INACTIVE, WM_ACTIVATE, WM_CHAR, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_IME_SETCONTEXT,
     WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCDESTROY, WM_RBUTTONUP, WM_SYSKEYDOWN, WNDCLASSEXW,
-    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{PCWSTR, Result, w};
 
@@ -65,6 +65,8 @@ const WM_LONG_KEY: u32 = 0x8000 + 33;
 
 /// What the picker tells the island's window: it ended, with `result`.
 pub const FINISHED: usize = 1;
+/// The finished shot should also be pinned to the desktop.
+pub const PINNED: usize = 2;
 
 /// Who the long screenshot's hook tells; one capture at a time.
 static LONG_TARGET: AtomicIsize = AtomicIsize::new(0);
@@ -119,6 +121,8 @@ pub struct Picker {
     /// The frozen picture came out all black: Windows let nothing through
     /// (a locked desktop, or a session that is elsewhere).
     blank: bool,
+    /// The shot is to be pinned to the desktop once saved.
+    pin_after: bool,
     /// Set once it ended: what to hand over.
     pub result: Option<Picked>,
 }
@@ -158,6 +162,7 @@ impl Picker {
                 prev,
                 hover: Hover::Nothing,
                 blank,
+                pin_after: false,
                 result: None,
             };
             let size = Vector2 { x: w as f32, y: h as f32 };
@@ -529,6 +534,11 @@ fn handle(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
                 self.start_long();
                 return;
             }
+            Action::Pin => {
+                self.pin_after = true;
+                self.finish();
+                return;
+            }
             Action::Done => {
                 self.finish();
                 return;
@@ -566,7 +576,11 @@ fn handle(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         }
         LONG_TARGET.store(0, Ordering::Relaxed);
         self.result = Some(picked);
-        let code = if matches!(self.result, Some(Picked::Part(_))) { FINISHED } else { 0 };
+        let code = match &self.result {
+            Some(Picked::Part(_)) if self.pin_after => PINNED,
+            Some(Picked::Part(_)) => FINISHED,
+            _ => 0,
+        };
         unsafe {
             let _ = PostMessageW(Some(self.island), WM_APP_PICKER, WPARAM(code), LPARAM(0));
         }
@@ -590,8 +604,14 @@ fn handle(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
             pill = RectI { left: pill.left, top, right: pill.right, bottom: top + ph };
         }
         unsafe {
-            let _ = SetWindowPos(self.hwnd, None, pill.left, pill.top, pw, ph, SWP_SHOWWINDOW);
+            // The page underneath must get the mouse wheel and keyboard focus:
+            // without this the picker keeps them and nothing scrolls.
+            let ex = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
+            let _ = SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, ex | WS_EX_NOACTIVATE.0 as isize | WS_EX_TRANSPARENT.0 as isize);
+            let _ = SetWindowPos(self.hwnd, None, pill.left, pill.top, pw, ph, SWP_SHOWWINDOW | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            let _ = SetForegroundWindow(self.prev);
         }
+        crate::log::debug(&format!("long screenshot: started sel={sel:?} prev={:?}", self.prev));
         let _ = self.visual.resize_content(&self.dev, pw as f32, ph as f32);
         let _ = self.visual.set_shape(Vector2 { x: pw as f32, y: ph as f32 }, Vector2 { x: 0.0, y: 0.0 }, (ph as f32) / 2.0, None, 0.0, false);
         // What is there now is the top of the picture.
@@ -625,7 +645,9 @@ fn handle(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
             Step::Added(_) => l.still = 0,
             Step::Still => {
                 l.still += 1;
-                if l.still >= LONG_STILL {
+                // Don't give up before the first scroll: waiting for Enter
+                // gives the page time to start moving.
+                if l.still >= LONG_STILL && l.st.height() > l.sel.height().max(0) as usize {
                     self.finish_long();
                     return;
                 }
@@ -791,6 +813,7 @@ fn handle(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
                 Action::Undo => p.icon('\u{E7A7}', *r, 16.0 * s, if ed.shapes.is_empty() { faint(0x50) } else { col }),
                 Action::Redo => p.icon('\u{E7A6}', *r, 16.0 * s, col),
                 Action::Long => draw_long_icon(p, icon, s, col),
+                Action::Pin => p.icon('\u{E718}', *r, 17.0 * s, col),
                 Action::Done => p.icon('\u{E73E}', *r, 17.0 * s, col),
                 Action::Cancel => p.icon('\u{E711}', *r, 17.0 * s, col),
             }

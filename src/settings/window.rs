@@ -1519,9 +1519,9 @@ mod tests {
     #[test]
     fn a_custom_key_shows_itself_on_its_chip() {
         let mut v = view("Tabs", Pointer::default());
-        v.cfg.screenshots.key = Hotkey::parse("f1").unwrap();
+        v.cfg.screenshots.key = Hotkey::parse("f9").unwrap();
         let (names, chosen) = v.hotkey_labels("screenshots", "key", SHOT_KEYS, v.cfg.screenshots.key);
-        assert_eq!(names.last().unwrap(), "F1", "the chip is the key itself");
+        assert_eq!(names.last().unwrap(), "F9", "the chip is the key itself");
         assert_eq!(chosen, Some(SHOT_KEYS.len()), "the custom chip is the chosen one");
         let (names, chosen) = v.hotkey_labels("search", "key", SEARCH_KEYS, v.cfg.search.key);
         assert_eq!(names.last().unwrap(), "Custom");

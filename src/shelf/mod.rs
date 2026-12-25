@@ -2,6 +2,7 @@
 //! dragged out again. Only where they are is kept (`data\shelf.json`); the
 //! files themselves stay where they were.
 
+pub mod choose;
 pub mod drop;
 pub mod panel;
 

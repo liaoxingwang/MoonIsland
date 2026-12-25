@@ -11,7 +11,7 @@ use windows::Foundation::Numerics::Vector2;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::UI::Input::Ime::{GCS_COMPSTR, GCS_RESULTSTR, IME_COMPOSITION_STRING, ISC_SHOWUICOMPOSITIONWINDOW, ImmGetCompositionStringW, ImmGetContext, ImmReleaseContext};
-use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY, VK_BACK, VK_LWIN};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY, VK_BACK, VK_LBUTTON, VK_LWIN};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, HWND_TOPMOST, KillTimer, PostMessageW, RegisterWindowMessageW, SW_HIDE, SW_SHOWNOACTIVATE,
@@ -198,6 +198,8 @@ pub struct App {
     tab_slide: TabSlide,
     /// A finger on the open island, from touch-down to lift.
     touch: Option<TouchDrag>,
+    /// The next saved screenshot should be pinned to the desktop.
+    pin_next_shot: bool,
     /// The active panel follows the pointer until the button is up.
     pressed_in: bool,
     /// The first half of a character that comes in two.
@@ -503,6 +505,7 @@ impl App {
             tab_wheel: TabWheel::default(),
             tab_slide: TabSlide::default(),
             touch: None,
+            pin_next_shot: false,
             pressed_in: false,
             half_char: None,
             ime_typed: String::new(),
@@ -539,6 +542,7 @@ impl App {
         popup::osd::watch();
         app.tell_tabs();
         crate::shelf::drop::accept(hwnd, app.tx.clone());
+        tools::pin::restore();
         if let Err(e) = crate::clipboard::watch::listen(hwnd) {
             log::debug(&format!("clipboard listener failed: {e}"));
         }
@@ -684,9 +688,10 @@ impl App {
     /// The picker says it ended: keep what it made, and close it.
     fn on_picker(&mut self, wparam: WPARAM) {
         if let Some(mut p) = self.picker.take()
-            && wparam.0 == picker::FINISHED
+            && (wparam.0 == picker::FINISHED || wparam.0 == picker::PINNED)
             && let Some(Picked::Part(shot)) = p.result.take()
         {
+            self.pin_next_shot = wparam.0 == picker::PINNED;
             capture::save(shot, self.tx.clone());
         }
     }
@@ -712,13 +717,18 @@ impl App {
                     && write(self.hwnd(), Payload::Image { png: &s.png, dib: &s.dib }).inspect_err(|e| log::debug(&format!("screenshot copy failed: {e}"))).is_ok();
                 let detail = if copied { tr("Copied, and kept in the Tools tab") } else { tr("Kept in the Tools tab") };
                 self.note(tools::panel::GLYPH_SHOT, tr("Screenshot taken"), detail);
+                if std::mem::take(&mut self.pin_next_shot) {
+                    tools::pin::pin_file(s.file.clone());
+                }
             }
             News::Shot(Err(e)) => {
                 log::error(&format!("screenshot not kept: {e}"));
                 self.note(tools::panel::GLYPH_TROUBLE, tr("No screenshot"), tr("It couldn't be saved"));
             }
             News::Record(Ok(file)) => {
+                log::debug(&format!("record: saved {} bytes={:?}", file.display(), std::fs::metadata(&file).map(|m| m.len())));
                 self.note(tools::panel::GLYPH_RECORD, tr("Recording saved"), &file.to_string_lossy());
+                crate::search::shell::show_in_folder(&file.to_string_lossy());
             }
             News::Record(Err(e)) => {
                 log::error(&format!("record: {e}"));
@@ -1772,7 +1782,10 @@ impl App {
         }
         let inside = self.hot_zone().contains(pt.x, pt.y);
         let now = unsafe { GetTickCount64() };
-        let delay = self.cfg.current.island.hover_delay_ms;
+        // A file being dragged holds the left button: open at once so OLE can
+        // see the island (a WS_EX_TRANSPARENT window is skipped by hit testing).
+        let dragging = unsafe { GetKeyState(VK_LBUTTON.0 as i32) } < 0;
+        let delay = if dragging { 0 } else { self.cfg.current.island.hover_delay_ms };
         if self.size == SizeClass::Expanded {
             self.dwell.update(inside, now, delay);
             if inside {

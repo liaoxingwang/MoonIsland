@@ -38,6 +38,7 @@ Auto-hide	Автоскрытие
 Background	Фон
 Battery opens	Щелчок по батарее открывает
 Behaviour	Поведение
+F1	F1
 Void	Черная
 Bluetooth	Bluetooth
 Bluetooth and devices	Bluetooth и устройства
@@ -728,6 +729,6 @@ Pin to desktop	Закрепить на рабочем столе
 Record screen	Записать экран
 Stop recording	Остановить запись
 Recording saved	Запись сохранена
+Recording started	Recording, click again to stop
 Couldn't record	Не удалось записать
-Take one first	Сначала сделайте снимок
 Calculator	Калькулятор

@@ -1,8 +1,10 @@
 //! Pinning a screenshot to the desktop: a borderless, always-on-top picture
 //! that can be dragged around and dismissed with a right click or double click.
+//! Pins are kept in `data\pins.json` and shown again after a restart.
 
 use std::path::{Path, PathBuf};
 
+use serde::{Deserialize, Serialize};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, HDC, HGDIOBJ,
@@ -11,9 +13,10 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, HWND_TOPMOST, PostQuitMessage, RegisterClassW,
-    SetCursorPos, SetWindowLongPtrW, SetWindowPos, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WINDOW_LONG_PTR_INDEX, WM_DESTROY,
-    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONUP, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WNDCLASSW, CS_HREDRAW, CS_VREDRAW,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST, PostQuitMessage, RegisterClassW,
+    SetWindowLongPtrW, SetWindowPos, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE, SWP_NOZORDER, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WINDOW_LONG_PTR_INDEX, WM_DESTROY,
+    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONUP, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE, WNDCLASSW,
+    CS_DBLCLKS, CS_HREDRAW, CS_VREDRAW,
 };
 use windows::core::{PCWSTR, Error, w};
 
@@ -23,15 +26,61 @@ use crate::render::picture;
 const CLASS: PCWSTR = w!("MoonIslandPin");
 const MAX_EDGE: u32 = 1600;
 const MARGIN: i32 = 24;
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct PinEntry {
+    file: String,
+    /// -1: put it in the bottom-right corner.
+    x: i32,
+    y: i32,
+}
 
 struct Drag {
     start: POINT,
     origin: POINT,
     moving: bool,
+    entry: PinEntry,
 }
 
 fn index() -> WINDOW_LONG_PTR_INDEX {
     WINDOW_LONG_PTR_INDEX(0)
+}
+
+fn pins_file() -> Option<PathBuf> {
+    Some(crate::config::data_dir().join("pins.json"))
+}
+
+fn read_entries() -> Vec<PinEntry> {
+    let Some(file) = pins_file() else { return Vec::new() };
+    std::fs::read(&file)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Vec<PinEntry>>(&b).ok())
+        .unwrap_or_default()
+}
+
+fn write_entries(entries: &[PinEntry]) {
+    let Some(file) = pins_file() else { return };
+    if let Some(dir) = file.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(bytes) = serde_json::to_vec_pretty(entries) {
+        if let Err(e) = std::fs::write(&file, bytes) {
+            log::error(&format!("pin: save failed: {e}"));
+        }
+    }
+}
+
+fn remove_pin(file: &str) {
+    let entries: Vec<PinEntry> = read_entries().into_iter().filter(|e| e.file != file).collect();
+    write_entries(&entries);
+}
+
+fn move_pin(file: &str, x: i32, y: i32) {
+    let mut entries = read_entries();
+    if let Some(e) = entries.iter_mut().find(|e| e.file == file) {
+        e.x = x;
+        e.y = y;
+        write_entries(&entries);
+    }
 }
 
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -41,7 +90,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
             if let Some(d) = unsafe { drag_ptr.as_mut() } {
                 d.start = POINT { x: (lparam.0 & 0xFFFF) as i16 as i32, y: ((lparam.0 >> 16) & 0xFFFF) as i16 as i32 };
                 let mut r = RECT::default();
-                let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd, &mut r) };
+                let _ = unsafe { GetWindowRect(hwnd, &mut r) };
                 d.origin = POINT { x: r.left, y: r.top };
                 d.moving = true;
                 unsafe { SetCapture(hwnd) };
@@ -60,6 +109,11 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
         },
         WM_LBUTTONUP | WM_RBUTTONUP => {
             if let Some(d) = unsafe { drag_ptr.as_mut() } {
+                if d.moving && msg == WM_LBUTTONUP {
+                    let mut r = RECT::default();
+                    let _ = unsafe { GetWindowRect(hwnd, &mut r) };
+                    move_pin(&d.entry.file, r.left, r.top);
+                }
                 d.moving = false;
             }
             unsafe { let _ = ReleaseCapture(); };
@@ -80,7 +134,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
         WM_DESTROY => {
             unsafe {
                 if !drag_ptr.is_null() {
-                    drop(Box::from_raw(drag_ptr));
+                    let d = Box::from_raw(drag_ptr);
+                    remove_pin(&d.entry.file);
                     SetWindowLongPtrW(hwnd, index(), 0);
                 }
                 PostQuitMessage(0);
@@ -91,18 +146,19 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
     }
 }
 
-fn show(file: PathBuf) -> Result<(), String> {
+fn show(entry: PinEntry) -> Result<(), String> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let result = show_inner(&file);
+        let result = show_inner(&entry);
         CoUninitialize();
         result
     }
 }
 
-fn show_inner(file: &Path) -> Result<(), String> {
+fn show_inner(entry: &PinEntry) -> Result<(), String> {
+    let file = PathBuf::from(&entry.file);
     let wic = picture::factory().map_err(|e| e.message().to_string())?;
-    let src = picture::open(&wic, file).map_err(|e| e.message().to_string())?;
+    let src = picture::open(&wic, &file).map_err(|e| e.message().to_string())?;
     let (mut w, mut h, mut px) = picture::pixels(&wic, &src, MAX_EDGE).map_err(|e| e.message().to_string())?;
 
     let screen_w = unsafe { GetSystemMetrics(windows::Win32::UI::WindowsAndMessaging::SM_CXSCREEN) }.max(1) as u32;
@@ -125,7 +181,7 @@ fn show_inner(file: &Path) -> Result<(), String> {
         lpfnWndProc: Some(proc),
         hInstance: instance.into(),
         lpszClassName: CLASS,
-        style: CS_HREDRAW | CS_VREDRAW,
+        style: CS_DBLCLKS | CS_HREDRAW | CS_VREDRAW,
         cbWndExtra: std::mem::size_of::<usize>() as i32,
         ..Default::default()
     };
@@ -140,7 +196,7 @@ fn show_inner(file: &Path) -> Result<(), String> {
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED,
             CLASS,
             w!("MoonIsland Pin"),
-            WS_POPUP,
+            WS_POPUP | WS_VISIBLE,
             0,
             0,
             w as i32,
@@ -171,17 +227,18 @@ fn show_inner(file: &Path) -> Result<(), String> {
         ReleaseDC(None, screen);
         if bits.is_null() {
             let _ = DestroyWindow(hwnd);
+            remove_pin(&entry.file);
             return Err("could not create the picture surface".into());
         }
         let old = SelectObject(mem, HGDIOBJ(bmp.0));
         std::ptr::copy_nonoverlapping(px.as_ptr(), bits.cast::<u8>(), px.len());
-        let x = (screen_w as i32 - w as i32 - MARGIN).max(MARGIN);
-        let y = (screen_h as i32 - h as i32 - MARGIN).max(MARGIN);
+        let x = if entry.x >= 0 { entry.x } else { (screen_w as i32 - w as i32 - MARGIN).max(MARGIN) };
+        let y = if entry.y >= 0 { entry.y } else { (screen_h as i32 - h as i32 - MARGIN).max(MARGIN) };
         let pt = POINT { x, y };
         let size = SIZE { cx: w as i32, cy: h as i32 };
         let zero = POINT { x: 0, y: 0 };
         let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
-        let _ = UpdateLayeredWindow(
+        UpdateLayeredWindow(
             hwnd,
             None,
             Some(std::ptr::addr_of!(pt)),
@@ -191,17 +248,22 @@ fn show_inner(file: &Path) -> Result<(), String> {
             COLORREF(0),
             Some(std::ptr::addr_of!(blend)),
             ULW_ALPHA,
-        );
+        )
+        .map_err(|e| {
+            let _ = DestroyWindow(hwnd);
+            remove_pin(&entry.file);
+            e.message().to_string()
+        })?;
         SelectObject(mem, old);
         let _ = DeleteObject(HGDIOBJ(bmp.0));
         let _ = DeleteDC(mem);
         SetWindowLongPtrW(
             hwnd,
             index(),
-            Box::into_raw(Box::new(Drag { start: POINT::default(), origin: POINT::default(), moving: false })) as isize,
+            Box::into_raw(Box::new(Drag { start: POINT::default(), origin: POINT::default(), moving: false, entry: entry.clone() })) as isize,
         );
-        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE);
-        let _ = SetCursorPos(x + w as i32 / 2, y + h as i32 / 2);
+        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
+        log::debug(&format!("pin: shown {w}x{h} at {x},{y}"));
         let mut msg = windows::Win32::UI::WindowsAndMessaging::MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).into() {
             let _ = TranslateMessage(&msg);
@@ -211,11 +273,39 @@ fn show_inner(file: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Opens a desktop pin for `file` on its own thread (right click to close).
-pub fn pin_file(file: PathBuf) {
+fn spawn_pin(entry: PinEntry) {
     crate::net::spawn("pin", move || {
-        if let Err(e) = show(file) {
+        if let Err(e) = show(entry) {
             log::error(&format!("pin: {e}"));
         }
     });
+}
+
+/// Copies `file` into the pins folder, remembers it, and shows it on the desktop.
+pub fn pin_file(file: PathBuf) {
+    let dir = crate::config::data_dir().join("pins");
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        log::error(&format!("pin: folder failed: {e}"));
+        return;
+    }
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let saved = dir.join(format!("pin-{stamp}-{}.png", std::process::id()));
+    if let Err(e) = std::fs::copy(&file, &saved) {
+        log::error(&format!("pin: copy failed: {e}"));
+        return;
+    }
+    let entry = PinEntry { file: saved.to_string_lossy().into_owned(), x: -1, y: -1 };
+    let mut entries = read_entries();
+    entries.push(entry.clone());
+    write_entries(&entries);
+    spawn_pin(entry);
+}
+
+/// Shows the pins saved from earlier sessions again.
+pub fn restore() {
+    let entries: Vec<PinEntry> = read_entries().into_iter().filter(|e| Path::new(&e.file).is_file()).collect();
+    log::debug(&format!("pin: restoring {} pins", entries.len()));
+    for entry in entries {
+        spawn_pin(entry);
+    }
 }

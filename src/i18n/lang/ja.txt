@@ -38,6 +38,7 @@ Auto-hide	自動的に隠す
 Background	背景
 Battery opens	バッテリーのクリックで開く
 Behaviour	動作
+F1	F1
 Void	ブラック
 Bluetooth	Bluetooth
 Bluetooth and devices	Bluetooth とデバイス
@@ -728,6 +729,6 @@ Pin to desktop	デスクトップに固定
 Record screen	画面を録画
 Stop recording	録画を停止
 Recording saved	録画を保存しました
+Recording started	Recording, click again to stop
 Couldn't record	録画できませんでした
-Take one first	先にスクリーンショットを撮る
 Calculator	電卓

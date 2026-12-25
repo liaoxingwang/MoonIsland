@@ -37,6 +37,7 @@ Auto-hide	Tự động ẩn
 Background	Nền
 Battery opens	Nhấp vào pin để mở
 Behaviour	Hành vi
+F1	F1
 Void	Đen
 Bluetooth	Bluetooth
 Bluetooth and devices	Bluetooth & thiết bị
@@ -728,6 +729,6 @@ Pin to desktop	Ghim vào màn hình nền
 Record screen	Ghi màn hình
 Stop recording	Dừng ghi
 Recording saved	Đã lưu bản ghi
+Recording started	Recording, click again to stop
 Couldn't record	Không thể ghi
-Take one first	Chụp một ảnh trước
 Calculator	Máy tính

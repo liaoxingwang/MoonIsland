@@ -38,6 +38,7 @@ Auto-hide	Ocultar automáticamente
 Background	Fondo
 Battery opens	La batería abre
 Behaviour	Comportamiento
+F1	F1
 Void	Negro
 Bluetooth	Bluetooth
 Bluetooth and devices	Bluetooth y dispositivos
@@ -728,6 +729,6 @@ Pin to desktop	Fijar al escritorio
 Record screen	Grabar pantalla
 Stop recording	Detener grabación
 Recording saved	Grabación guardada
+Recording started	Recording, click again to stop
 Couldn't record	No se pudo grabar
-Take one first	Toma una primero
 Calculator	Calculadora

@@ -38,6 +38,7 @@ Auto-hide	自动隐藏
 Background	背景
 Battery opens	单击电池时打开
 Behaviour	行为
+F1	F1
 Void	黑色
 Bluetooth	蓝牙
 Bluetooth and devices	蓝牙和其他设备
@@ -728,6 +729,6 @@ Pin to desktop	固定到桌面
 Record screen	录制屏幕
 Stop recording	停止录制
 Recording saved	录像已保存
+Recording started	录制中，再点一次停止
 Couldn't record	无法录制
-Take one first	请先截一张图
 Calculator	计算器

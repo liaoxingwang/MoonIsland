@@ -38,6 +38,7 @@ Auto-hide	Ocultar automaticamente
 Background	Tela de fundo
 Battery opens	A bateria abre
 Behaviour	Comportamento
+F1	F1
 Void	Preto
 Bluetooth	Bluetooth
 Bluetooth and devices	Bluetooth e dispositivos
@@ -728,6 +729,6 @@ Pin to desktop	Fixar na área de trabalho
 Record screen	Gravar tela
 Stop recording	Parar gravação
 Recording saved	Gravação salva
+Recording started	Recording, click again to stop
 Couldn't record	Não foi possível gravar
-Take one first	Faça uma primeiro
 Calculator	Calculadora

@@ -151,6 +151,7 @@ Enter opens  ·  Ctrl+Enter shows the folder  ·  Esc closes
 Events from the calendars you use
 Every screen
 Extend
+F1
 Fetched from LRCLIB using only the song title and artist
 File shelf
 Files
@@ -439,6 +440,7 @@ Ready to paste; each one is saved in your Screenshots folder too
 Recent
 Record screen
 Recording saved
+Recording started
 Recovery
 Reminder
 Remote Desktop
@@ -516,7 +518,6 @@ Storage
 Support MoonIsland
 Synced lyrics
 Tabs
-Take one first
 Task Manager
 Task Manager order
 Task Manager rows

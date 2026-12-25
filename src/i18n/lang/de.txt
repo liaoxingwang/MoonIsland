@@ -38,6 +38,7 @@ Auto-hide	Automatisch ausblenden
 Background	Hintergrund
 Battery opens	Akku öffnet
 Behaviour	Verhalten
+F1	F1
 Void	Schwarz
 Bluetooth	Bluetooth
 Bluetooth and devices	Bluetooth und Geräte
@@ -728,6 +729,6 @@ Pin to desktop	An Desktop anheften
 Record screen	Bildschirm aufnehmen
 Stop recording	Aufnahme stoppen
 Recording saved	Aufnahme gespeichert
+Recording started	Recording, click again to stop
 Couldn't record	Aufnahme nicht möglich
-Take one first	Erst eine aufnehmen
 Calculator	Rechner

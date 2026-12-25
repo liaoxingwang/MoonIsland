@@ -54,6 +54,8 @@ pub enum ShelfAction {
     /// Move what is dragged out, or copy it.
     Moves(bool),
     Clear,
+    /// Pick files from Windows' dialog.
+    Choose,
 }
 
 #[derive(Default)]
@@ -310,6 +312,14 @@ impl Panel for ShelfPanel {
             let theme = p.theme.clone();
             p.round_rect(area, RADIUS, faint(theme.text, 0x0C));
             sign(p, area, GLYPH_SHELF, theme.subtext, tr("Drop files here"), tr("Then go to another folder or app and drag them out again"));
+            let label = tr("Choose files");
+            let bw = p.text_width(label, &TextStyle { size: 12.5, weight: 600, ..TextStyle::default() }).ceil() + 32.0;
+            let b = RectF { x: area.x + (area.w - bw) / 2.0, y: area.y + area.h / 2.0 + 42.0, w: bw, h: 30.0 };
+            if b.y + b.h <= area.y + area.h - 6.0 {
+                p.round_rect(b, 15.0, faint(theme.text, 0x1C));
+                p.text(label, b, &TextStyle { size: 12.5, weight: 600, color: theme.text, align: Align::Center, ..TextStyle::default() });
+                hits.push(HitRegion { rect: b, action: Action::Shelf(ShelfAction::Choose), drag: false });
+            }
             return;
         }
         self.draw_head(p, RectF { h: HEAD, ..area }, hits);
@@ -341,6 +351,7 @@ impl Panel for ShelfPanel {
                 self.trouble = None;
                 self.set(Vec::new());
             }
+            ShelfAction::Choose => super::choose::choose(ctx.tx.clone()),
         }
         true
     }
