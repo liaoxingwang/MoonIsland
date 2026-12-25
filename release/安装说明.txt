@@ -1,0 +1,42 @@
+月亮岛 1.0.0 安装与构建说明
+==================================
+
+一、这是什么
+  月亮岛（月亮岛）是面向 Windows 11 的独立桌面项目，赛博极光视觉体系：
+  深墨紫玻璃 + 电光紫 #7C5CFF / 极光青 #00F0D0，11 套全新主题与专属棱镜图标。
+  功能覆盖灵动岛、玻璃 Dock 任务栏、音乐、搜索、日历提醒、剪贴板、便签、
+  工具箱、截图快捷键自定义、截图就地编辑与长截图。
+
+  项目地址：https://github.com/liaoxingwang/MoonIsland
+  许可证：MIT（详见 LICENSE）
+
+二、从源码构建（本机需 Rust 2024 / MSVC 工具链与 Windows 11 SDK）
+  cargo test --quiet
+  cargo build --release
+  生成的单文件程序：target\release\moonisland.exe
+
+  安装版 / 便携版打包：
+    powershell -ExecutionPolicy Bypass -File scripts\install.ps1
+    powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.0
+
+  重新生成并签名报名包（需 Windows SDK 的 makeappx.exe / signtool.exe）：
+    powershell -ExecutionPolicy Bypass -File scripts\make-package.ps1
+  注意：package\moonisland.msix 是未签名的模板，仅保证源码可编译；
+  正式打包安装前务必先执行上面的脚本重新签名并生成匹配证书。
+
+  重绘图标（需 Pillow）：
+    python scripts\make-icon.py
+
+三、运行方式
+  便携运行：直接执行 moonisland.exe，设置与数据保存在 exe 旁 data 目录。
+  安装运行：用 scripts\install.ps1 安装到 .\app，自动写入开机启动。
+  首次运行若请求管理员权限，仅用于信任本项目的通知权限证书；拒绝仍可使用其它功能。
+
+四、主题与配色
+  默认主题 aurora（极光）；设置中另有 mono / void / carbon / frost /
+  cyan / neon / ember / magenta / prism / wallpaper 共 11 套。
+  可在 data\config.toml 中自定义 [themes.<名称>] 的 tint / text / subtext / accent。
+
+五、注意
+  旧版安装包与配置不兼容本项目的包身份与视觉资源，请勿混装。
+  若从旧版迁移，可先卸载旧版，再安装 月亮岛。
