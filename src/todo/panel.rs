@@ -377,6 +377,18 @@ mod tests {
     }
 
     #[test]
+    fn submitting_the_field_adds_a_task_and_clears_the_line() {
+        let mut t = TodoPanel::new();
+        t.field = Field::typed("sss");
+        t.file = Some(kept::test_file("todo-submit"));
+        t.submit();
+        assert_eq!(t.items.len(), 1);
+        assert_eq!(t.items[0].text, "sss");
+        assert!(t.field.text.is_empty());
+        std::fs::remove_file(kept::test_file("todo-submit")).unwrap();
+    }
+
+    #[test]
     #[ignore = "a picture for the README"]
     fn picture_todo() {
         let now = remind::now();
