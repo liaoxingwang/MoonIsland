@@ -721,7 +721,7 @@ Hidden	Gizli
 Add Ctrl, Alt or Win, or use F1 to F24	Ctrl, Alt veya Win ekleyin ya da F1–F24 kullanın
 Custom	Özel
 Press the keys now, Esc cancels	Şimdi tuşlara basın, Esc iptal eder
-Scroll slowly, Enter finishes, Esc cancels	Yavaş kaydırın, Enter bitirir, Esc iptal eder
+Scrolling to the bottom, Enter finishes, Esc cancels	Sonuna kadar otomatik kaydırma, Enter bitirir, Esc iptal eder
 Stitched {} px	{} px birleştirildi
 The screen can't be read right now — is the PC locked?	Ekran şu anda okunamıyor — PC kilitli mi?
 Record screen	Ekranı kaydet

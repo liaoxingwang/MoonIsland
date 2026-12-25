@@ -721,7 +721,7 @@ Hidden	Скрыт
 Add Ctrl, Alt or Win, or use F1 to F24	Добавьте Ctrl, Alt или Win либо используйте F1–F24
 Custom	Своя
 Press the keys now, Esc cancels	Нажмите клавиши, Esc отменяет
-Scroll slowly, Enter finishes, Esc cancels	Прокручивайте медленно, Enter завершает, Esc отменяет
+Scrolling to the bottom, Enter finishes, Esc cancels	Автопрокрутка до конца, Enter завершает, Esc отменяет
 Stitched {} px	Собрано {} px
 The screen can't be read right now — is the PC locked?	Сейчас экран недоступен — компьютер заблокирован?
 Record screen	Записать экран

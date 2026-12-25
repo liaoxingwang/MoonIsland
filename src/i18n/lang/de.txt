@@ -721,7 +721,7 @@ Hidden	Ausgeblendet
 Add Ctrl, Alt or Win, or use F1 to F24	Mit Ctrl, Alt oder Win, oder F1 bis F24
 Custom	Eigene
 Press the keys now, Esc cancels	Tasten jetzt drücken, Esc bricht ab
-Scroll slowly, Enter finishes, Esc cancels	Langsam scrollen, Enter beendet, Esc bricht ab
+Scrolling to the bottom, Enter finishes, Esc cancels	Scrollt automatisch nach unten, Enter beendet, Esc bricht ab
 Stitched {} px	{} px zusammengesetzt
 The screen can't be read right now — is the PC locked?	Der Bildschirm ist gerade nicht lesbar — ist der PC gesperrt?
 Record screen	Bildschirm aufnehmen

@@ -721,7 +721,7 @@ Hidden	Masqué
 Add Ctrl, Alt or Win, or use F1 to F24	Ajoutez Ctrl, Alt ou Win, ou utilisez F1 à F24
 Custom	Personnalisé
 Press the keys now, Esc cancels	Appuyez sur les touches maintenant, Échap annule
-Scroll slowly, Enter finishes, Esc cancels	Faites défiler doucement, Entrée termine, Échap annule
+Scrolling to the bottom, Enter finishes, Esc cancels	Défilement jusqu'en bas, Entrée termine, Échap annule
 Stitched {} px	{} px assemblés
 The screen can't be read right now — is the PC locked?	L'écran est illisible pour l'instant — le PC est-il verrouillé ?
 Record screen	Enregistrer l'écran

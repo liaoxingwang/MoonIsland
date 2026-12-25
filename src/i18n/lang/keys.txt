@@ -462,7 +462,7 @@ Screenshot
 Screenshot key
 Screenshot taken
 Scroll over the dock to turn the volume
-Scroll slowly, Enter finishes, Esc cancels
+Scrolling to the bottom, Enter finishes, Esc cancels
 Search
 Search key
 Search on the dock

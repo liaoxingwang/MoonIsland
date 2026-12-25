@@ -2,8 +2,8 @@
 //! still and dark, the part under the pointer (a window, or the area
 //! dragged) is bright, and once chosen it is edited in place — boxes,
 //! arrows, a pen, highlights, mosaic, text — then copied and kept.
-//! A long screenshot scrolls by hand and joins the frames where they
-//! overlap (`stitch`).
+//! A long screenshot scrolls the page to its bottom by itself and joins
+//! the frames where they overlap (`stitch`).
 
 use std::sync::Once;
 use std::sync::atomic::{AtomicIsize, Ordering};
@@ -17,13 +17,13 @@ use windows::Win32::UI::Input::Ime::{
     ImmReleaseContext,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, SetFocus, VK_CONTROL, VK_ESCAPE, VK_RETURN,
+    GetKeyState, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput, SetFocus, VK_CONTROL, VK_ESCAPE, VK_RETURN,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_EXSTYLE, GWLP_USERDATA, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, HWND_TOPMOST, IDC_CROSS,
     KBDLLHOOKSTRUCT, KillTimer, LoadCursorW, PostMessageW, RegisterClassExW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetForegroundWindow, SetTimer,
-    SetWindowLongPtrW, SetWindowPos, WA_INACTIVE, WM_ACTIVATE, WM_CHAR, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_IME_SETCONTEXT,
-    WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCDESTROY, WM_RBUTTONUP, WM_SYSKEYDOWN, WNDCLASSEXW,
+    SetCursorPos, SetWindowLongPtrW, SetWindowPos, WA_INACTIVE, WM_ACTIVATE, WM_CHAR, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_IME_SETCONTEXT,
+    WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCDESTROY, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_TIMER, WNDCLASSEXW,
     WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{PCWSTR, Result, w};
@@ -55,11 +55,17 @@ const LINE: f32 = 1.5;
 const PILL_H: f32 = 32.0;
 const LABEL_H: f32 = 24.0;
 
-/// The long screenshot: a look every this many ms.
+/// The long screenshot: a look, then one scroll, every this many ms.
 const TIMER_LONG: usize = 1;
-const LONG_MS: u32 = 500;
-/// A frame or two may repeat while a finger lifts; three is a stop.
-const LONG_STILL: u32 = 3;
+const LONG_MS: u32 = 400;
+/// Wheel notches sent each time. The frames must overlap for `stitch` to
+/// find the seam, so this is adapted to what the page actually scrolls.
+const LONG_NOTCHES: i32 = 2;
+const WHEEL_DELTA: i32 = 120;
+/// Repeated frames with nothing new: the page has reached its bottom.
+const LONG_STILL: u32 = 4;
+/// A guard against a page that never stops (an infinite feed).
+const MAX_LONG_FRAMES: u32 = 300;
 /// The hook tells the window about Enter and Esc heard anywhere.
 const WM_LONG_KEY: u32 = 0x8000 + 33;
 
@@ -97,6 +103,12 @@ struct Long {
     st: Stitcher,
     still: u32,
     frames: u32,
+    /// Wheel notches per step, adapted so consecutive frames overlap.
+    notches: i32,
+    /// Where the pointer was before we borrowed it, to put it back.
+    cursor: POINT,
+    /// Where the wheel goes: the middle of the area being captured.
+    scroll_at: POINT,
     _hook: Option<KeyHook>,
 }
 
@@ -498,7 +510,11 @@ fn handle(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
                     }
                 }
             }
-            m if m == TIMER_LONG as u32 => self.tick_long(),
+            // SetTimer has no callback: Windows posts WM_TIMER with the
+            // timer's id in wParam. Matching the id as if it were the
+            // message used to leave every tick unhandled, so the page never
+            // scrolled and no frame was ever joined.
+            m if is_long_tick(m, wp) => self.tick_long(),
             m if m == WM_LONG_KEY => {
                 match wp.0 as u16 {
                     v if v == VK_ESCAPE.0 => self.end(Picked::Nothing),
@@ -573,6 +589,9 @@ fn handle(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         }));
         unsafe {
             let _ = KillTimer(Some(self.hwnd), TIMER_LONG);
+            if let Phase::Long(l) = &self.phase {
+                let _ = SetCursorPos(l.cursor.x, l.cursor.y);
+            }
         }
         LONG_TARGET.store(0, Ordering::Relaxed);
         self.result = Some(picked);
@@ -614,9 +633,12 @@ fn handle(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         crate::log::debug(&format!("long screenshot: started sel={sel:?} prev={:?}", self.prev));
         let _ = self.visual.resize_content(&self.dev, pw as f32, ph as f32);
         let _ = self.visual.set_shape(Vector2 { x: pw as f32, y: ph as f32 }, Vector2 { x: 0.0, y: 0.0 }, (ph as f32) / 2.0, None, 0.0, false);
+        let mut cursor = POINT::default();
+        unsafe { let _ = GetCursorPos(&mut cursor); }
+        let scroll_at = POINT { x: sel.left + w / 2, y: sel.top + sel.height() / 2 };
         // What is there now is the top of the picture.
         let st = Stitcher::new(w);
-        let mut long = Box::new(Long { sel, st, still: 0, frames: 0, _hook: None });
+        let mut long = Box::new(Long { sel, st, still: 0, frames: 0, notches: LONG_NOTCHES, cursor, scroll_at, _hook: None });
         match super::capture::grab(sel) {
             Ok(first) => {
                 long.st.feed(&first.px, first.at.height().max(0) as usize);
@@ -634,6 +656,8 @@ fn handle(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         unsafe {
             SetTimer(Some(self.hwnd), TIMER_LONG, LONG_MS, None);
         }
+        // Get the page moving: the next timer tick captures what follows.
+        wheel_down(scroll_at, LONG_NOTCHES);
         self.redraw();
     }
 
@@ -641,13 +665,21 @@ fn handle(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         let Phase::Long(l) = &mut self.phase else { return };
         let Ok(frame) = super::capture::grab(l.sel) else { return };
         let h = frame.at.height().max(0) as usize;
-        match l.st.feed(&frame.px, h) {
-            Step::Added(_) => l.still = 0,
+        let sel_h = l.sel.height().max(1) as usize;
+        let step = l.st.feed(&frame.px, h);
+        match step {
+            Step::Added(n) => {
+                l.still = 0;
+                // The new rows are how far the page moved. Adapt the step so
+                // consecutive frames keep sharing rows for a seamless join.
+                l.notches = next_notches(n, sel_h, l.notches);
+            }
             Step::Still => {
                 l.still += 1;
-                // Don't give up before the first scroll: waiting for Enter
-                // gives the page time to start moving.
-                if l.still >= LONG_STILL && l.st.height() > l.sel.height().max(0) as usize {
+                // Nothing moved after several wheel turns: the page is at
+                // its bottom, or cannot scroll at all. Stop either way so
+                // picking never hangs on a static page.
+                if l.still >= LONG_STILL {
                     self.finish_long();
                     return;
                 }
@@ -658,6 +690,15 @@ fn handle(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
             }
         }
         l.frames += 1;
+        if l.frames % 5 == 1 {
+            crate::log::debug(&format!("long screenshot: frame {} step={step:?} notches={} height={}", l.frames, l.notches, l.st.height()));
+        }
+        if l.frames >= MAX_LONG_FRAMES {
+            self.finish_long();
+            return;
+        }
+        let (at, notches) = (l.scroll_at, l.notches);
+        wheel_down(at, notches);
         self.redraw();
     }
 
@@ -668,12 +709,10 @@ fn handle(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
             }
             LONG_TARGET.store(0, Ordering::Relaxed);
             let st = std::mem::replace(&mut l.st, Stitcher::new(l.sel.width()));
-            if st.height() <= l.sel.height().max(0) as usize {
-                None
-            } else {
-                // The picture grew: some of the page scrolled.
-                Some(Picked::Part(st.into_shot(l.sel)))
-            }
+            crate::log::debug(&format!("long screenshot: finished {} px from {} frames", st.height(), l.frames));
+            // A page that never scrolled still gives the one frame the user
+            // picked, rather than nothing at all.
+            Some(Picked::Part(st.into_shot(l.sel)))
         } else {
             return;
         };
@@ -826,7 +865,7 @@ fn handle(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         p.round_rect(pill, h / 2.0, PILL);
         let s = self.s;
         let st = TextStyle { size: 13.0 * s, weight: 600, color: WHITE, align: Align::Center, ..TextStyle::default() };
-        p.text(tr("Scroll slowly, Enter finishes, Esc cancels"), RectF { x: pill.x + 16.0, y: pill.y + 8.0, w: w - 32.0, h: 20.0 * s }, &st);
+        p.text(tr("Scrolling to the bottom, Enter finishes, Esc cancels"), RectF { x: pill.x + 16.0, y: pill.y + 8.0, w: w - 32.0, h: 20.0 * s }, &st);
         let done = trf("Stitched {} px", &[&l.st.height()]);
         let sub = TextStyle { size: 12.0 * s, color: faint(0xB0), align: Align::Center, ..TextStyle::default() };
         p.text(&done, RectF { x: pill.x + 16.0, y: pill.y + 8.0 + 22.0 * s, w: w - 32.0, h: 18.0 * s }, &sub);
@@ -1154,6 +1193,44 @@ fn ime_string(hwnd: HWND, kind: IME_COMPOSITION_STRING) -> String {
     }
 }
 
+/// One real wheel turn at `at`, as if the user had scrolled there. Real
+/// input reaches browsers, Store apps and old programs alike; posting
+/// `WM_MOUSEWHEEL` to a top-level window does not.
+fn wheel_down(at: POINT, notches: i32) {
+    unsafe {
+        let _ = SetCursorPos(at.x, at.y);
+        let mi = MOUSEINPUT {
+            dx: 0,
+            dy: 0,
+            // A negative delta scrolls down; the field is the bit pattern.
+            mouseData: (-(WHEEL_DELTA * notches)) as u32,
+            dwFlags: MOUSEEVENTF_WHEEL,
+            time: 0,
+            dwExtraInfo: 0,
+        };
+        let inputs = [INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi } }];
+        let _ = SendInput(&inputs, size_of::<INPUT>() as i32);
+    }
+}
+
+/// Whether a message is the long screenshot's timer tick. `SetTimer` has
+/// no callback, so the id arrives in `wParam` of a `WM_TIMER`.
+fn is_long_tick(msg: u32, wp: WPARAM) -> bool {
+    msg == WM_TIMER && wp.0 == TIMER_LONG
+}
+
+/// How many notches to turn next: each frame should share a good part of
+/// the last one, so `stitch` finds one seam and the join has no gap.
+fn next_notches(added: usize, sel_h: usize, current: i32) -> i32 {
+    if added * 3 > sel_h * 2 {
+        (current - 1).max(1)
+    } else if added * 3 < sel_h {
+        (current + 1).min(6)
+    } else {
+        current
+    }
+}
+
 /// The hook for the long screenshot: it only tells the window about
 /// Enter and Esc, and lets every key go on to whatever uses it.
 unsafe extern "system" fn long_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -1211,6 +1288,26 @@ mod tests {
         RectI { left, top, right, bottom }
     }
     const SCREEN: RectI = r(0, 0, 1920, 1080);
+
+    #[test]
+    fn the_long_screenshot_timer_is_heard() {
+        assert!(is_long_tick(WM_TIMER, WPARAM(TIMER_LONG)));
+        assert!(!is_long_tick(WM_TIMER, WPARAM(TIMER_LONG + 1)));
+        assert!(!is_long_tick(WM_LONG_KEY, WPARAM(TIMER_LONG)));
+    }
+
+    #[test]
+    fn auto_scroll_keeps_frames_overlapping() {
+        // Nearly a whole frame of new rows: turn fewer notches next time.
+        assert_eq!(next_notches(500, 600, 3), 2);
+        // Barely moved: turn more.
+        assert_eq!(next_notches(20, 600, 2), 3);
+        // About half a frame is just right.
+        assert_eq!(next_notches(300, 600, 2), 2);
+        // Always between one and six notches.
+        assert_eq!(next_notches(600, 600, 1), 1);
+        assert_eq!(next_notches(0, 600, 6), 6);
+    }
 
     #[test]
     fn a_click_takes_the_front_window_or_the_screen() {

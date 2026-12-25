@@ -721,7 +721,7 @@ Hidden	Oculta
 Add Ctrl, Alt or Win, or use F1 to F24	Añade Ctrl, Alt o Win, o usa F1 a F24
 Custom	Personalizada
 Press the keys now, Esc cancels	Pulsa las teclas ahora, Esc cancela
-Scroll slowly, Enter finishes, Esc cancels	Desplázate despacio, Enter termina, Esc cancela
+Scrolling to the bottom, Enter finishes, Esc cancels	Desplazando hasta el final, Enter termina, Esc cancela
 Stitched {} px	{} px cosidos
 The screen can't be read right now — is the PC locked?	Ahora no se puede leer la pantalla — ¿el PC está bloqueado?
 Record screen	Grabar pantalla

@@ -721,7 +721,7 @@ Hidden	非表示
 Add Ctrl, Alt or Win, or use F1 to F24	Ctrl、Alt、Win を添えるか、F1〜F24 を使ってください
 Custom	カスタム
 Press the keys now, Esc cancels	今キーを押してください。Esc でキャンセル
-Scroll slowly, Enter finishes, Esc cancels	ゆっくりスクロールしてください。Enter で終了、Esc でキャンセル
+Scrolling to the bottom, Enter finishes, Esc cancels	一番下まで自動スクロール中、Enter で終了、Esc でキャンセル
 Stitched {} px	{} px を結合済み
 The screen can't be read right now — is the PC locked?	今は画面を読み取れません — PC がロックされていますか？
 Record screen	画面を録画
