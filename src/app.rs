@@ -1030,21 +1030,36 @@ impl App {
         let size = self.size;
         let active = self.active;
         let marker = self.tab_slide.frame(Self::now_ms());
-        let order: Vec<PanelId> = self.panels.iter().map(|p| p.id()).collect();
-        let popup_kind = self.popups.current(Self::now_ms()).cloned();
-        let live = self.panels.iter().find_map(|p| p.live());
+        // The tab list fits on the stack: drawing allocates no list of its own.
+        let mut slots = [PanelId::Music; PanelId::ALL.len()];
+        let n = self.panels.len().min(slots.len());
+        for (slot, p) in slots[..n].iter_mut().zip(&self.panels) {
+            *slot = p.id();
+        }
+        let order = &slots[..n];
+        let active_tab = order.get(active).copied().unwrap_or(PanelId::Music);
+        // Looking at the popup queue advances it; only a popup-shaped island
+        // needs a copy of what it shows.
+        let showing = self.popups.current(Self::now_ms());
+        let popup_kind = matches!(size, SizeClass::Level | SizeClass::Popup).then(|| showing.cloned()).flatten();
+        // The expanded island never tints with the music's colour, so its
+        // (frequent) frames build no Live with strings and a picture.
+        let live = (size != SizeClass::Expanded).then(|| self.panels.iter().find_map(|p| p.live())).flatten();
         let glow = slim_glow(live.as_ref().map(|l| l.color), self.cfg.current.music.tint);
         // Without a picture there is no colour of its own to take.
         self.follow_music_colour(live.as_ref().filter(|l| l.art.is_some()).map(|l| l.color));
         let clock_on = self.cfg.current.music.clock;
         let panels = &mut self.panels;
-        let mut hits = Vec::new();
-        let mut shapes = Vec::new();
+        // Lend the last frame's buffers to this one: no allocation per frame.
+        let mut hits = std::mem::take(&mut self.hits);
+        hits.clear();
+        let mut shapes = self.hover.take_shapes();
+        shapes.clear();
         let res = draw_on(self.visual.content_surface(), &self.dev.dwrite, &self.text, &theme, self.monitor.scale, |p| {
             match size {
                 SizeClass::Expanded => {
-                    p.keep_shapes();
-                    let area = draw_tabs(p, full, &order, order[active], marker, &mut hits);
+                    p.keep_shapes(std::mem::take(&mut shapes));
+                    let area = draw_tabs(p, full, order, active_tab, marker, &mut hits);
                     if matches!(update::status(), Status::Ready(_)) {
                         draw_update(p, full, order.len(), &mut hits);
                     }

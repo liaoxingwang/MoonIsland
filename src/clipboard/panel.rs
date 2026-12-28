@@ -141,6 +141,8 @@ pub struct ClipPanel {
     /// Ids already asked for, including the ones that had no picture, so a
     /// failing decode is never retried on every tab switch.
     thumb_tried: HashSet<u64>,
+    /// Lent by on_open so draw can decode a card's picture when it shows.
+    dev: Option<RenderDevice>,
     dirty: bool,
     last_save: u64,
     max_items: usize,
@@ -162,6 +164,7 @@ impl ClipPanel {
             scroll: 0.0,
             thumbs: HashMap::new(),
             thumb_tried: HashSet::new(),
+            dev: None,
             dirty: false,
             last_save: 0,
             max_items: max,
@@ -397,8 +400,9 @@ impl ClipPanel {
             }
             ClipKind::Text => {
                 let st = TextStyle { size: 12.0, color: theme.text, ellipsis: false, ..TextStyle::default() };
-                let t: String = it.text.as_deref().unwrap_or("").chars().take(400).collect();
-                p.text(t.trim(), body, &st);
+                let t = it.text.as_deref().unwrap_or("");
+                let end = t.char_indices().nth(400).map_or(t.len(), |(i, _)| i);
+                p.text(t[..end].trim(), body, &st);
             }
             ClipKind::Link => {
                 let url = it.text.as_deref().unwrap_or("").trim();
@@ -472,7 +476,8 @@ impl Panel for ClipPanel {
 
     fn on_open(&mut self, ctx: &mut Ctx) {
         // A handful per opening: decoding 24 pictures on the UI thread made
-        // switching to this tab stutter. The rest come on the next openings.
+        // switching to this tab stutter. The rest come as they scroll in.
+        self.dev = Some(ctx.dev.clone());
         let ids: Vec<u64> = self.store.items.iter().take(MAX_THUMBS).map(|i| i.id)
             .filter(|id| !self.thumbs.contains_key(id) && !self.thumb_tried.contains(id))
             .take(THUMBS_PER_OPEN).collect();
@@ -499,11 +504,17 @@ impl Panel for ClipPanel {
         self.scroll = clamp_scroll(self.scroll, shown.len(), CARD_W, CARD_GAP, strip.w);
         crate::ui::scroll::report(strip, self.scroll, shown.len() as f32 * (CARD_W + CARD_GAP) - CARD_GAP, true);
         let now = now_unix_ms();
+        let dev = self.dev.clone();
         p.push_clip(strip);
         for (i, it) in shown.iter().enumerate() {
             let x = strip.x + i as f32 * (CARD_W + CARD_GAP) - self.scroll;
             if x + CARD_W < strip.x || x > strip.x + strip.w {
                 continue;
+            }
+            // Only what is actually on screen gets its picture decoded, and
+            // thumb_tried keeps a failing decode from being asked for again.
+            if let Some(dev) = &dev {
+                self.load_thumb(it.id, dev);
             }
             self.draw_card(p, RectF { x, w: CARD_W, ..strip }, it, now, hits);
         }

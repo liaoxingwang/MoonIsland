@@ -30,6 +30,26 @@ pub enum PanelId {
 }
 
 impl PanelId {
+    /// Every tab there is. Drawing uses this as the capacity of a list on
+    /// the stack: no allocation, and no stale copy to keep in sync.
+    pub const ALL: [PanelId; 15] = [
+        PanelId::Music,
+        PanelId::Ai,
+        PanelId::Calendar,
+        PanelId::Todo,
+        PanelId::Notes,
+        PanelId::Widgets,
+        PanelId::Wallpapers,
+        PanelId::Search,
+        PanelId::Tools,
+        PanelId::Shelf,
+        PanelId::TaskMgr,
+        PanelId::ScreenTime,
+        PanelId::Clipboard,
+        PanelId::Notifications,
+        PanelId::Controls,
+    ];
+
     pub fn config_name(self) -> &'static str {
         match self {
             PanelId::Music => "music",
@@ -240,6 +260,18 @@ pub struct Live {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn all_lists_every_tab_once() {
+        let mut seen = std::collections::HashSet::new();
+        for id in PanelId::ALL {
+            assert!(seen.insert(id), "no duplicate tab in ALL");
+        }
+        assert_eq!(seen.len(), PanelId::ALL.len());
+        // A config naming them all is exactly ALL long.
+        let names: Vec<String> = PanelId::ALL.iter().map(|id| id.config_name().to_string()).collect();
+        assert_eq!(panel_order(&names), PanelId::ALL.to_vec());
+    }
 
     #[test]
     fn panel_order_keeps_config_order_drops_unknown_and_dupes() {

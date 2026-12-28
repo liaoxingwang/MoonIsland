@@ -235,8 +235,10 @@ pub fn draw_on<F: FnOnce(&mut Painter)>(
 
 impl Painter<'_> {
     /// From here on, keeps the shapes that are drawn (see `take_shapes`).
-    pub fn keep_shapes(&mut self) {
-        self.shapes = Some(Vec::new());
+    /// The caller lends its buffer, so a frame need not allocate one.
+    pub fn keep_shapes(&mut self, mut buf: Vec<Shape>) {
+        buf.clear();
+        self.shapes = Some(buf);
     }
 
     /// The shapes drawn since `keep_shapes`.
@@ -681,7 +683,7 @@ pub fn drawn(dev: &ID2D1Device, (w, h): (u32, u32), scale: f32, offset: (i32, i3
 pub mod shot {
     use super::*;
     use windows::Win32::Graphics::Direct2D::{
-        D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_CPU_READ, D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1, D2D1_DEVICE_CONTEXT_OPTIONS_NONE, D2D1_MAP_OPTIONS_READ,
+        D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1,
     };
     use windows::Win32::Graphics::Direct2D::Common::{D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT, D2D_SIZE_U};
     use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;

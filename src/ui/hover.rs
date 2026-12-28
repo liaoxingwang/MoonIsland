@@ -97,6 +97,11 @@ impl Hover {
         self.shapes = shapes;
     }
 
+    /// Takes the old shapes back so the next drawing can reuse their memory.
+    pub fn take_shapes(&mut self) -> Vec<Shape> {
+        std::mem::take(&mut self.shapes)
+    }
+
     /// Looks again at what is under the pointer; true when the lit place
     /// changed.
     pub fn sync(&mut self, hits: &[HitRegion]) -> bool {

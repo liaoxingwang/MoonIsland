@@ -23,6 +23,12 @@ use crate::ui::hit::{Action, HitRegion};
 use crate::ui::painter::{Align, Painter, TextStyle};
 
 const HEAD_H: f32 = 24.0;
+/// The little count pill: its height, its distance from the title, and the
+/// room at its ends (DIP).
+const BADGE_H: f32 = 18.0;
+const BADGE_GAP: f32 = 8.0;
+const BADGE_PAD: f32 = 6.0;
+const BADGE_MIN_W: f32 = 20.0;
 const GROUP_H: f32 = 22.0;
 const ITEM_H: f32 = 54.0;
 const GAP: f32 = 6.0;
@@ -83,6 +89,14 @@ fn unread_badge(n: usize) -> Option<String> {
         n if n > BADGE_MOST => Some(format!("{BADGE_MOST}+")),
         n => Some(n.to_string()),
     }
+}
+
+/// The count pill sits right after the title, centred in the header. Its
+/// width follows the digits, so a longer count never spills into the button.
+/// Nothing is drawn at zero: the empty state below already says it.
+fn count_badge(r: RectF, title_w: f32, digits_w: f32) -> RectF {
+    let w = (digits_w.ceil() + 2.0 * BADGE_PAD).max(BADGE_MIN_W);
+    RectF { x: r.x + title_w + BADGE_GAP, y: r.y + (r.h - BADGE_H) / 2.0, w, h: BADGE_H }
 }
 
 /// A card in view as last drawn: all of it, and the part the list shows.
@@ -209,13 +223,18 @@ impl NotifPanel {
         let theme = p.theme.clone();
         let t = TextStyle { size: 13.0, weight: 700, color: theme.text, ..TextStyle::default() };
         let title = tr("Notifications");
-        let tw = p.text_width(title, &t).ceil().min(r.w * 0.5);
+        let tw = p.text_width(title, &t).ceil().min(r.w * 0.4);
         p.text(title, RectF { w: tw + 2.0, ..r }, &t);
-        let c = TextStyle { size: 12.0, color: theme.subtext, ..TextStyle::default() };
-        p.text(&count.to_string(), RectF { x: r.x + (tw + 8.0).max(104.0), w: 40.0, ..r }, &c);
+        // A loose "0" far from the title used to leave the header half empty.
+        // With nothing to count, the empty state below says enough.
         if count == 0 {
             return;
         }
+        let label = count.to_string();
+        let st = TextStyle { size: 10.5, weight: 700, color: theme.accent, align: Align::Center, mono: true, ..TextStyle::default() };
+        let badge = count_badge(r, tw, p.text_width(&label, &st));
+        p.round_rect(badge, badge.h / 2.0, Rgba(theme.accent.0, theme.accent.1, theme.accent.2, 0x33));
+        p.text(&label, badge, &st);
         let armed = self.clear_armed.is_some_and(|t| tick_ms().saturating_sub(t) <= CLEAR_CONFIRM_MS);
         let (label, least, fg, bg) = if armed {
             (tr("Clear all?"), 84.0, DANGER, Rgba(DANGER.0, DANGER.1, DANGER.2, 0x33))
@@ -499,6 +518,16 @@ mod tests {
         assert_eq!(unread_badge(3).as_deref(), Some("3"));
         assert_eq!(unread_badge(9).as_deref(), Some("9"));
         assert_eq!(unread_badge(12).as_deref(), Some("9+"));
+    }
+
+    #[test]
+    fn the_count_pill_follows_the_title_and_the_digits() {
+        let r = RectF { x: 10.0, y: 20.0, w: 400.0, h: HEAD_H };
+        let one = count_badge(r, 28.0, 6.0);
+        assert_eq!((one.x, one.y, one.w, one.h), (46.0, 23.0, BADGE_MIN_W, BADGE_H));
+        let many = count_badge(r, 28.0, 18.0);
+        assert_eq!((many.x, many.w), (46.0, 30.0), "wider with more digits");
+        assert!(many.x + many.w < r.x + r.w - 84.0, "never reaches the clear-all button");
     }
 
     #[test]
