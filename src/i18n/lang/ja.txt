@@ -734,3 +734,10 @@ Calculator	電卓
 {} days until {}	{1}まであと{0}日
 Apps and settings	アプリと設定
 Web	ウェブ
+Moon	月
+Ink	水墨
+Fluid	流光
+Pixel	ピクセル
+Festival	祭典
+Neon Glow	ネオンの夜
+Polar Aurora	オーロラの夜

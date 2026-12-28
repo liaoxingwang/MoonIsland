@@ -734,3 +734,10 @@ Calculator	Hesap makinesi
 {} days until {}	{1} için {0} gün
 Apps and settings	Uygulamalar ve ayarlar
 Web	Web
+Moon	Ay
+Ink	Mürekkep
+Fluid	Akışkan
+Pixel	Piksel
+Festival	Festival
+Neon Glow	Neon Işığı
+Polar Aurora	Kuzey Işıkları

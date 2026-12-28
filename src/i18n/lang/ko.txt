@@ -734,3 +734,10 @@ Calculator	계산기
 {} days until {}	{1}까지 {0}일
 Apps and settings	앱 및 설정
 Web	웹
+Moon	달
+Ink	수묵
+Fluid	유동
+Pixel	픽셀
+Festival	축제
+Neon Glow	네온 야경
+Polar Aurora	오로라의 밤

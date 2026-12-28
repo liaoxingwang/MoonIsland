@@ -734,3 +734,10 @@ Calculator	Калькулятор
 {} days until {}	До {1} {0} дн.
 Apps and settings	Приложения и параметры
 Web	Веб
+Moon	Луна
+Ink	Тушь
+Fluid	Поток
+Pixel	Пиксель
+Festival	Праздник
+Neon Glow	Неоновое сияние
+Polar Aurora	Полярное сияние

@@ -734,3 +734,10 @@ Calculator	Calculadora
 {} days until {}	{0} días hasta {1}
 Apps and settings	Aplicaciones y configuración
 Web	Web
+Moon	Luna
+Ink	Tinta
+Fluid	Fluido
+Pixel	Píxel
+Festival	Festival
+Neon Glow	Resplandor neón
+Polar Aurora	Aurora polar

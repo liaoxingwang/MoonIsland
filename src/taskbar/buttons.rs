@@ -390,6 +390,7 @@ impl Host {
             let unread = if self.cfg.badges { self.badges.count(&self.app_ids(g)) } else { 0 };
             out.push(TaskCell {
                 icon,
+                label: self.group_name(g),
                 large,
                 badge: badges::label(unread),
                 running: !g.windows.is_empty(),

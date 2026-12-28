@@ -127,37 +127,156 @@ pub fn distance(d: Day, today: Day) -> String {
     }
 }
 
-/// A well-known day of the year, with its English and Chinese names.
+#[path = "lunar.rs"]
+pub mod lunar;
+
+/// Fixed-date holidays, with their English and Chinese names.
 const HOLIDAYS: &[(u8, u8, &str, &str)] = &[
     (1, 1, "New Year's Day", "元旦"),
     (2, 14, "Valentine's Day", "情人节"),
     (3, 8, "Women's Day", "妇女节"),
+    (3, 12, "Arbor Day", "植树节"),
+    (4, 1, "April Fools' Day", "愚人节"),
     (5, 1, "Labour Day", "劳动节"),
+    (5, 4, "Youth Day", "青年节"),
     (6, 1, "Children's Day", "儿童节"),
+    (7, 1, "CPC Founding Day", "建党节"),
+    (8, 1, "Army Day", "建军节"),
     (9, 10, "Teachers' Day", "教师节"),
     (10, 1, "National Day", "国庆节"),
+    (10, 31, "Halloween", "万圣节"),
+    (11, 11, "Singles' Day", "光棍节"),
+    (12, 24, "Christmas Eve", "平安夜"),
     (12, 25, "Christmas Day", "圣诞节"),
 ];
 
-/// The holiday on this date, if it is one (English and Chinese names).
-pub fn holiday_on(d: Day) -> Option<(&'static str, &'static str)> {
-    HOLIDAYS.iter().find(|&&(m, day, _, _)| m == d.month && day == d.day).map(|&(_, _, en, zh)| (en, zh))
+/// The lunar and movable holidays of one year, computed once per year on
+/// the drawing thread: a month grid asks for them 42 times per frame.
+thread_local! {
+    static MOVABLE: std::cell::RefCell<std::collections::HashMap<i32, std::rc::Rc<Vec<(Day, &'static str, &'static str)>>>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
-/// The next one of those days, and how many days away it is. A holiday that
-/// is today counts as 0; one that has passed comes back next year.
+fn movable(year: i32) -> std::rc::Rc<Vec<(Day, &'static str, &'static str)>> {
+    MOVABLE.with(|m| {
+        let mut m = m.borrow_mut();
+        if m.len() > 12 {
+            m.clear();
+        }
+        m.entry(year).or_insert_with(|| std::rc::Rc::new(year_movable(year))).clone()
+    })
+}
+
+/// Every holiday falling on `d`, English and Chinese names.
+pub fn holidays_on(d: Day) -> Vec<(&'static str, &'static str)> {
+    let mut out: Vec<(&'static str, &'static str)> = HOLIDAYS
+        .iter()
+        .filter(|&&(m, day, _, _)| m == d.month && day == d.day)
+        .map(|&(_, _, en, zh)| (en, zh))
+        .collect();
+    for (day, en, zh) in movable(d.year).iter() {
+        if *day == d {
+            out.push((en, zh));
+        }
+    }
+    out
+}
+
+/// The holiday on this date, if there is one (English and Chinese names).
+pub fn holiday_on(d: Day) -> Option<(&'static str, &'static str)> {
+    holidays_on(d).into_iter().next()
+}
+
+/// The next holiday and how many days away it is. Today counts as 0.
 pub fn next_holiday(today: Day) -> Option<(&'static str, &'static str, i64)> {
     let now = today.number();
     let mut best: Option<(i64, &'static str, &'static str)> = None;
-    for &(month, day, en, zh) in HOLIDAYS {
-        for year in [today.year, today.year + 1] {
+    for year in today.year..=today.year + 2 {
+        for &(month, day, en, zh) in HOLIDAYS {
             let n = Day { year, month, day }.number() - now;
+            if n >= 0 && best.is_none_or(|(b, _, _)| n < b) {
+                best = Some((n, en, zh));
+            }
+        }
+        for (d, en, zh) in movable(year).iter() {
+            let n = d.number() - now;
             if n >= 0 && best.is_none_or(|(b, _, _)| n < b) {
                 best = Some((n, en, zh));
             }
         }
     }
     best.map(|(days, en, zh)| (en, zh, days))
+}
+
+/// Lunar, solar-term and nth-weekday holidays of one Gregorian year.
+fn year_movable(year: i32) -> Vec<(Day, &'static str, &'static str)> {
+    let mut out = Vec::new();
+    let y = year;
+    let mut at = |m: u32, d: u32, en, zh| {
+        if let Some(day) = lunar::lunar_to_solar(y, m, d) {
+            out.push((day, en, zh));
+        }
+    };
+    at(1, 1, "Chinese New Year", "春节");
+    at(1, 15, "Lantern Festival", "元宵节");
+    at(2, 2, "Dragon Head Festival", "龙抬头");
+    at(5, 5, "Dragon Boat Festival", "端午节");
+    at(7, 7, "Qixi Festival", "七夕节");
+    at(7, 15, "Ghost Festival", "中元节");
+    at(8, 15, "Mid-Autumn Festival", "中秋节");
+    at(9, 9, "Double Ninth Festival", "重阳节");
+    at(12, 8, "Laba Festival", "腊八节");
+    at(12, 23, "Little New Year", "小年");
+    if let Some(new_year) = lunar::lunar_to_solar(y, 1, 1) {
+        out.push((Day::from_number(new_year.number() - 1), "Chinese New Year's Eve", "除夕"));
+    }
+    // Qingming: the solar term around April 4-6.
+    let yy = (y % 100) as i32;
+    let c = if y < 2000 { 5.59 } else { 4.81 };
+    let qm = ((yy as f32 * 0.2422 + c).floor() - (((yy - 1) / 4) as f32).floor()) as u8;
+    out.push((Day { year: y, month: 4, day: qm.clamp(4, 6) }, "Qingming Festival", "清明节"));
+    // Mother's Day (2nd Sunday of May) and Father's Day (3rd Sunday of June).
+    for (month, wd, which, en, zh) in [(5u8, 6u8, 2u8, "Mother's Day", "母亲节"), (6, 6, 3, "Father's Day", "父亲节")] {
+        if let Some(day) = nth_weekday(y, month, wd, which) {
+            out.push((day, en, zh));
+        }
+    }
+    // Thanksgiving (4th Thursday of November) and the day after.
+    if let Some(thanks) = nth_weekday(y, 11, 3, 4) {
+        out.push((thanks, "Thanksgiving Day", "感恩节"));
+        out.push((Day::from_number(thanks.number() + 1), "Black Friday", "黑色星期五"));
+    }
+    // Easter (Anonymous Gregorian algorithm).
+    if let Some(easter) = easter(y) {
+        out.push((easter, "Easter", "复活节"));
+    }
+    out
+}
+
+/// The `which`-th `weekday` (0 = Monday .. 6 = Sunday) of `month`.
+fn nth_weekday(year: i32, month: u8, weekday: u8, which: u8) -> Option<Day> {
+    let first = Day { year, month, day: 1 };
+    let offset = (weekday + 7 - first.weekday()) % 7;
+    let day = 1 + offset + (which - 1) * 7;
+    (day <= 31).then(|| Day { year, month, day })
+}
+
+fn easter(y: i32) -> Option<Day> {
+    let a = (y % 19) as i32;
+    let b = y / 100;
+    let c = y % 100;
+    let d = b / 4;
+    let e = b % 4;
+    let f = (b + 8) / 25;
+    let g = (b - f + 1) / 3;
+    let h = (19 * a + b - d - g + 15) % 30;
+    let i = c / 4;
+    let k = c % 4;
+    let l = (32 + 2 * e + 2 * i - h - k) % 7;
+    let m = (a + 11 * h + 22 * l) / 451;
+    let month = (h + l - 7 * m + 114) / 31;
+    let day = ((h + l - 7 * m + 114) % 31) + 1;
+    (day >= 1 && day <= 31).then(|| Day { year: y, month: month as u8, day: day as u8 })
 }
 
 /// The user's first day of the week: 0 = Monday .. 6 = Sunday.
@@ -226,7 +345,7 @@ mod tests {
 
     #[test]
     fn the_next_holiday_is_the_closest_one_ahead() {
-        assert_eq!(next_holiday(d(2026, 12, 20)), Some(("Christmas Day", "圣诞节", 5)));
+        assert_eq!(next_holiday(d(2026, 12, 20)), Some(("Christmas Eve", "平安夜", 4)));
         assert_eq!(next_holiday(d(2026, 12, 25)), Some(("Christmas Day", "圣诞节", 0)));
         assert_eq!(next_holiday(d(2026, 12, 26)), Some(("New Year's Day", "元旦", 6)));
         assert_eq!(next_holiday(d(2026, 1, 2)), Some(("Valentine's Day", "情人节", 43)));
@@ -235,9 +354,10 @@ mod tests {
     #[test]
     fn holidays_are_marked_on_their_fixed_dates() {
         assert_eq!(holiday_on(d(2026, 12, 25)), Some(("Christmas Day", "圣诞节")));
+        assert_eq!(holiday_on(d(2026, 12, 24)), Some(("Christmas Eve", "平安夜")));
         assert_eq!(holiday_on(d(2026, 1, 1)), Some(("New Year's Day", "元旦")));
         assert_eq!(holiday_on(d(2030, 10, 1)), Some(("National Day", "国庆节")));
-        assert_eq!(holiday_on(d(2026, 12, 24)), None);
+        assert_eq!(holiday_on(d(2026, 12, 23)), None);
         assert_eq!(holiday_on(d(2026, 2, 29)), None);
         // Every holiday is reachable as the next one from the day before.
         for year in [2024, 2026, 2031] {
@@ -245,9 +365,27 @@ mod tests {
                 let on = Day { year, month, day };
                 assert_eq!(holiday_on(on), Some((en, zh)));
                 let before = Day::from_number(on.number() - 1);
-                assert_eq!(next_holiday(before).map(|(_, _, n)| n), Some(1));
+                let near = next_holiday(before).map(|(_, _, n)| n);
+                assert!(near == Some(0) || near == Some(1), "{en}: {near:?}");
             }
         }
+    }
+
+    #[test]
+    fn lunar_and_movable_holidays_land_on_the_right_days() {
+        assert_eq!(holiday_on(d(2026, 2, 17)), Some(("Chinese New Year", "春节")));
+        assert_eq!(holiday_on(d(2026, 2, 16)), Some(("Chinese New Year's Eve", "除夕")));
+        assert_eq!(holiday_on(d(2026, 3, 3)), Some(("Lantern Festival", "元宵节")));
+        assert_eq!(holiday_on(d(2026, 6, 19)), Some(("Dragon Boat Festival", "端午节")));
+        assert_eq!(holiday_on(d(2026, 9, 25)), Some(("Mid-Autumn Festival", "中秋节")));
+        assert_eq!(holiday_on(d(2027, 2, 6)), Some(("Chinese New Year", "春节")));
+        assert_eq!(holiday_on(d(2027, 4, 5)), Some(("Qingming Festival", "清明节")));
+        assert_eq!(holiday_on(d(2026, 5, 10)), Some(("Mother's Day", "母亲节")));
+        assert_eq!(holiday_on(d(2026, 11, 26)), Some(("Thanksgiving Day", "感恩节")));
+        assert_eq!(holiday_on(d(2026, 11, 27)), Some(("Black Friday", "黑色星期五")));
+        assert_eq!(next_holiday(d(2027, 1, 28)), Some(("Chinese New Year's Eve", "除夕", 8)));
+        // A day can carry more than one holiday.
+        assert!(holidays_on(d(2026, 5, 1)).len() >= 1);
     }
 
     #[test]

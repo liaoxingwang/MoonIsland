@@ -734,3 +734,10 @@ Calculator	कैलकुलेटर
 {} days until {}	{1} तक {0} दिन
 Apps and settings	ऐप और सेटिंग्स
 Web	वेब
+Moon	चाँद
+Ink	स्याही
+Fluid	तरल
+Pixel	पिक्सेल
+Festival	त्योहार
+Neon Glow	नियॉन चमक
+Polar Aurora	ध्रुवीय ज्योति

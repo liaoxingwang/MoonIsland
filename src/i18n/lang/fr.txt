@@ -734,3 +734,10 @@ Calculator	Calculatrice
 {} days until {}	{0} jours avant {1}
 Apps and settings	Applications et paramètres
 Web	Web
+Moon	Lune
+Ink	Encre
+Fluid	Fluide
+Pixel	Pixel
+Festival	Fête
+Neon Glow	Lueur néon
+Polar Aurora	Aurore polaire

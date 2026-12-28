@@ -3,6 +3,7 @@
 //! wallpaper is copied first and stays one click away. Everything is kept in
 //! `data\wallpapers`.
 
+pub mod art;
 pub mod colours;
 pub mod desk;
 pub mod panel;
@@ -229,23 +230,33 @@ fn can_go(name: &str, slots: &[Slot], elsewhere: &[String], folder: &Path) -> bo
 
 /// Deletes what nothing needs any more: pictures off the desktop and cards
 /// no section lists. Only while holding `JOB`, after a change has settled.
+const SMALL_KEEP: usize = 800;
+
 fn tidy(slots: &[Slot]) {
     let folder = dir();
-    let remove = |d: &Path, can_go: &dyn Fn(&str) -> bool| {
-        for f in std::fs::read_dir(d).into_iter().flatten().flatten() {
-            if f.path().is_file() && can_go(&f.file_name().to_string_lossy()) {
-                let _ = std::fs::remove_file(f.path());
-            }
+    // With 5,000+ pictures in every section the card cache is bounded by
+    // count and age instead of enumerating the whole catalog on each change.
+    let mut small: Vec<_> = std::fs::read_dir(folder.join("small")).into_iter().flatten().flatten()
+        .filter(|f| f.path().is_file() && f.file_name().to_string_lossy().ends_with(".jpg"))
+        .collect();
+    if small.len() > SMALL_KEEP {
+        small.sort_by_key(|f| f.metadata().and_then(|m| m.modified()).ok());
+        for f in small.iter().take(small.len() - SMALL_KEEP) {
+            let _ = std::fs::remove_file(f.path());
         }
-    };
-    let listed: Vec<String> = SECTIONS.iter().flat_map(|s| read_json::<Listed>(&list_file(s.0)).pictures).map(|p| format!("{}.jpg", p.id)).collect();
-    // (A half-written card is another section's, being fetched now.)
-    remove(&folder.join("small"), &|name| !name.ends_with(".part") && !listed.iter().any(|l| l == name));
+    }
     let elsewhere = desk::on_virtual_desktops();
-    remove(&folder, &|name| can_go(name, slots, &elsewhere, &folder));
+    for f in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+        if f.path().is_file() && can_go(&f.file_name().to_string_lossy(), slots, &elsewhere, &folder) {
+            let _ = std::fs::remove_file(f.path());
+        }
+    }
 }
 
 fn fetched(net: &Net, id: &str, size: (u32, u32), small: bool) -> Result<Vec<u8>, String> {
+    if id.starts_with("gen-") {
+        return Ok(art::render(id, if small { THUMB } else { size }));
+    }
     let url = sources::address(id, size, small).ok_or(OFFLINE)?;
     let got = net.bytes(&url).map_err(|e| {
         log::debug(&format!("wallpaper download failed: {:#010x}", e.code().0));
@@ -285,11 +296,11 @@ fn small_file(id: &str) -> PathBuf {
     dir().join("small").join(format!("{id}.jpg"))
 }
 
-/// Fills a section: what is kept at once, then (with `refresh`) what is new.
+/// Fills a section from its embedded catalog, instantly and offline.
 pub fn look(tx: EventSender, section: Section, refresh: bool) {
     net::spawn("wallpapers", move || {
-        let known: Listed = read_json(&list_file(section));
-        send(&tx, News::Pictures(section, known.pictures.clone()));
+        let pictures = sources::list(section);
+        send(&tx, News::Pictures(section, pictures));
         let kept: Kept = read_json("kept.json");
         let slots = desk::now().unwrap_or_default();
         let now = current(&slots, &dir());
@@ -303,23 +314,68 @@ pub fn look(tx: EventSender, section: Section, refresh: bool) {
         if let Some(path) = own {
             send_thumb(&tx, Pick::Yours, &path);
         }
-        for p in &known.pictures {
-            send_thumb(&tx, Pick::Picture(p.id.clone()), &small_file(&p.id));
-        }
         if refresh {
-            send(&tx, News::Looked(section, look_for_new(&tx, section, &known)));
+            send(&tx, News::Looked(section, Ok(())));
         }
     });
 }
 
-/// Today's pictures of a section, asked for once a day (Bing's can change
-/// at any time).
+/// At most this many thumbnails are fetched at once, so fast scrolling
+/// never floods the network or the thread pool.
+static THUMB_JOBS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+const THUMB_MAX: usize = 6;
+
+/// Fetches the card for one picture, on demand. False when all slots are
+/// busy, so the caller can try again on the next frame instead of losing it.
+pub fn thumb(tx: EventSender, pick: Pick) -> bool {
+    use std::sync::atomic::Ordering;
+    if THUMB_JOBS.fetch_add(1, Ordering::Relaxed) >= THUMB_MAX {
+        THUMB_JOBS.fetch_sub(1, Ordering::Relaxed);
+        return false;
+    }
+    net::spawn("wallpaper-thumb", move || {
+        THUMB_JOBS.fetch_sub(1, Ordering::Relaxed);
+        match &pick {
+            Pick::Yours => {
+                let kept: Kept = read_json("kept.json");
+                let slots = desk::now().unwrap_or_default();
+                let copy = kept.yours.iter().find(|(_, f)| !f.is_empty()).map(|(_, f)| dir().join(f));
+                let own = match current(&slots, &dir()) {
+                    Pick::Yours => slots.iter().find(|s| !s.path.is_empty()).map(|s| PathBuf::from(&s.path)).or(copy),
+                    Pick::Picture(_) => copy,
+                };
+                if let Some(path) = own {
+                    send_thumb(&tx, pick, &path);
+                }
+            }
+            Pick::Picture(id) => {
+                if id.starts_with("gen-") {
+                    let bytes = art::render(id, THUMB);
+                    if let Ok((w, h, px)) = decode_pixels(&bytes, THUMB.0) {
+                        send(&tx, News::Thumb(pick, Pixels { w, h, px }));
+                    }
+                    return;
+                }
+                let small = small_file(id);
+                if small.exists() {
+                    send_thumb(&tx, pick, &small);
+                    return;
+                }
+                let Ok(net) = Net::new() else { return };
+                if let Ok(bytes) = fetched(&net, id, THUMB, true) {
+                    if write_whole(&small, &bytes).is_ok() {
+                        send_thumb(&tx, pick, &small);
+                    }
+                }
+            }
+        }
+    });
+    true
+}
+
+/// Today's pictures of a section: the catalog rotated by the day.
 fn todays(net: &Net, section: Section, size: (u32, u32)) -> Result<Listed, String> {
     let day = Day::today().number();
-    let known: Listed = read_json(&list_file(section));
-    if known.day == day && !known.pictures.is_empty() && !section.changes_any_time() {
-        return Ok(known);
-    }
     let got = sources::fetch(net, section, day, size).map_err(|e| {
         log::debug(&format!("wallpaper list failed: {:#010x}", e.code().0));
         OFFLINE
@@ -327,37 +383,7 @@ fn todays(net: &Net, section: Section, size: (u32, u32)) -> Result<Listed, Strin
     if got.is_empty() {
         return Err(OFFLINE.into());
     }
-    let new = Listed { day, pictures: got };
-    if let Err(e) = write_json(&list_file(section), &new) {
-        log::debug(&format!("wallpaper list not saved: {e}"));
-    }
-    Ok(new)
-}
-
-fn look_for_new(tx: &EventSender, section: Section, known: &Listed) -> Result<(), String> {
-    let net = Net::new().map_err(|_| OFFLINE)?;
-    let new = todays(&net, section, screen_size())?;
-    if new.pictures != known.pictures {
-        send(tx, News::Pictures(section, new.pictures.clone()));
-    }
-    for p in &new.pictures {
-        let small = small_file(&p.id);
-        if small.exists() {
-            if !known.pictures.contains(p) {
-                send_thumb(tx, Pick::Picture(p.id.clone()), &small);
-            }
-            continue;
-        }
-        let got = fetched(&net, &p.id, THUMB, true).and_then(|b| write_whole(&small, &b).map_err(|e| e.to_string()));
-        match got {
-            Ok(()) => send_thumb(tx, Pick::Picture(p.id.clone()), &small),
-            Err(e) => log::debug(&e),
-        }
-    }
-    // Not while a picture is being put up.
-    let _one = JOB.lock().unwrap_or_else(|e| e.into_inner());
-    tidy(&desk::now().unwrap_or_default());
-    Ok(())
+    Ok(Listed { day, pictures: got })
 }
 
 /// Waits until `done` says so of the desktop. Windows answers "set" at once

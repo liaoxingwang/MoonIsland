@@ -1,12 +1,17 @@
 //! Where the pictures come from: the tab's sections, each day's list for
 //! one, and the addresses. A picture's name says which service has it:
 //! `OHR.…` Bing's picture of the day, `wh-…` Wallhaven, `ps-…` Unsplash
-//! photos (through Picsum). None of them is told anything about the user.
+//! photos (through Picsum), `gen-…` one of our own generative pictures.
+//! Each section has a catalog of 5,000+ pictures; nothing is told about the user.
+
+use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::net::{Net, url_encode};
+use super::art;
 
 const BING: &str = "https://www.bing.com";
 /// Bing lists at most 8 days at a time, from up to 7 days back.
@@ -19,6 +24,14 @@ const DAYS: i64 = 30;
 pub const THUMB: (u32, u32) = (320, 180);
 /// Asked for at least this much, however large the screen.
 const ENOUGH: (u32, u32) = (3840, 2160);
+
+/// The offline catalog of 5,200+ real Wallhaven IDs per section, embedded
+/// in the program so a section is full the moment it is opened.
+static CATALOG: OnceLock<HashMap<String, Vec<String>>> = OnceLock::new();
+
+fn catalog() -> &'static HashMap<String, Vec<String>> {
+    CATALOG.get_or_init(|| serde_json::from_str(include_str!("../../res/wallpaper-catalog.json")).unwrap_or_default())
+}
 
 /// One row of chips in the tab, in this order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Deserialize)]
@@ -34,11 +47,18 @@ pub enum Section {
     Minimal,
     Today,
     Photos,
+    Moon,
+    Neon,
+    Ink,
+    Aurora,
+    Fluid,
+    Pixel,
+    Festival,
 }
 
 /// Every section with its name in config.toml and on its chip (English:
 /// `tr` where shown).
-pub const SECTIONS: [(Section, &str, &str); 9] = [
+pub const SECTIONS: [(Section, &str, &str); 16] = [
     (Section::Calm, "calm", k!("Calm")),
     (Section::Anime, "anime", k!("Anime")),
     (Section::Ghibli, "ghibli", k!("Ghibli")),
@@ -48,6 +68,13 @@ pub const SECTIONS: [(Section, &str, &str); 9] = [
     (Section::Minimal, "minimal", k!("Minimal")),
     (Section::Today, "today", k!("Today")),
     (Section::Photos, "photos", k!("Photos")),
+    (Section::Moon, "moon", k!("Moon")),
+    (Section::Neon, "neon", k!("Neon Glow")),
+    (Section::Ink, "ink", k!("Ink")),
+    (Section::Aurora, "aurora", k!("Polar Aurora")),
+    (Section::Fluid, "fluid", k!("Fluid")),
+    (Section::Pixel, "pixel", k!("Pixel")),
+    (Section::Festival, "festival", k!("Festival")),
 ];
 
 impl Section {
@@ -57,6 +84,20 @@ impl Section {
 
     pub fn name(self) -> &'static str {
         self.entry().1
+    }
+
+    /// The generative style, for the creative sections.
+    pub fn art(self) -> Option<&'static str> {
+        match self {
+            Section::Moon => Some("moon"),
+            Section::Neon => Some("neon"),
+            Section::Ink => Some("ink"),
+            Section::Aurora => Some("aurora"),
+            Section::Fluid => Some("fluid"),
+            Section::Pixel => Some("pixel"),
+            Section::Festival => Some("festival"),
+            _ => None,
+        }
     }
 
     /// Wallhaven's kind (100 general, 010 anime) and what to look for. The
@@ -70,7 +111,7 @@ impl Section {
             Section::Space => Some(("100", "space -women")),
             Section::City => Some(("100", "cityscape -women")),
             Section::Minimal => Some(("100", "minimalism -women")),
-            Section::Today | Section::Photos => None,
+            _ => None,
         }
     }
 
@@ -90,7 +131,7 @@ pub struct Picture {
 /// Only plain names: an id becomes part of a path and of an address.
 fn safe_id(id: &str) -> bool {
     let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-');
-    let known = ["OHR.", "wh-", "ps-"].iter().any(|p| id.starts_with(p));
+    let known = ["OHR.", "wh-", "ps-", "gen-"].iter().any(|p| id.starts_with(p));
     known && id.len() <= 120 && id.chars().all(plain) && !id.contains("..")
 }
 
@@ -98,16 +139,16 @@ fn picture(id: String, title: &str) -> Option<Picture> {
     safe_id(&id).then(|| Picture { id, title: title.trim().to_string() })
 }
 
-fn list<'a>(v: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
+fn items<'a>(v: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
     v.get(key).and_then(Value::as_array).into_iter().flatten()
 }
 
-fn text<'a>(v: &'a Value, key: &str) -> &'a str {
+fn text<'a>(v: &'a Value, key: &'a str) -> &'a str {
     v.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
 fn parse_bing(v: &Value) -> Vec<Picture> {
-    list(v, "images").filter_map(|i| picture(text(i, "urlbase").strip_prefix("/th?id=")?.to_string(), text(i, "title"))).collect()
+    items(v, "images").filter_map(|i| picture(text(i, "urlbase").strip_prefix("/th?id=")?.to_string(), text(i, "title"))).collect()
 }
 
 /// The pictures marked safe for work, and how many pages there are.
@@ -123,7 +164,7 @@ fn parse_wallhaven(v: &Value) -> (Vec<Picture>, i64) {
         (plain && text(i, "purity") == "sfw").then(|| picture(format!("wh-{id}-{ext}"), ""))?
     };
     let pages = v.pointer("/meta/last_page").and_then(Value::as_i64).unwrap_or(1);
-    (list(v, "data").filter_map(one).collect(), pages.clamp(1, DAYS))
+    (items(v, "data").filter_map(one).collect(), pages.clamp(1, DAYS))
 }
 
 fn parse_picsum(v: &Value) -> Vec<Picture> {
@@ -166,9 +207,28 @@ fn wallhaven_search(kind: &str, query: &str, page: i64, size: (u32, u32)) -> Str
     format!("{WALLHAVEN}?q={q}&categories={kind}&purity=100&sorting=favorites&atleast={w}x{h}&ratios={shape}&page={page}")
 }
 
+/// The full list of a section's pictures, at least 5,000 for every one.
+pub fn list(section: Section) -> Vec<Picture> {
+    if let Some(style) = section.art() {
+        return (0..art::COUNT).map(|n| Picture { id: format!("gen-{style}-{n}"), title: String::new() }).collect();
+    }
+    catalog().get(section.name()).map(|ids| ids.iter().map(|id| Picture { id: id.clone(), title: String::new() }).collect()).unwrap_or_default()
+}
+
 /// Day `day`'s pictures of a section, today's own first. Empty when the
-/// service gave none.
+/// catalog is missing and the service gave none.
 pub fn fetch(net: &Net, section: Section, day: i64, size: (u32, u32)) -> windows::core::Result<Vec<Picture>> {
+    let mut all = list(section);
+    if all.len() >= 5000 {
+        let n = all.len();
+        all.rotate_left((day.rem_euclid(n as i64)) as usize);
+        return Ok(all);
+    }
+    fetch_online(net, section, day, size)
+}
+
+/// Fallback used only when the embedded catalog is unavailable.
+fn fetch_online(net: &Net, section: Section, day: i64, size: (u32, u32)) -> windows::core::Result<Vec<Picture>> {
     if let Some((kind, query)) = section.search() {
         let ask = |page| Ok::<_, windows::core::Error>(net.json(&wallhaven_search(kind, query, page, size))?.as_ref().map(parse_wallhaven));
         let (page, mut round) = page_of(day, DAYS);
@@ -197,7 +257,7 @@ pub fn fetch(net: &Net, section: Section, day: i64, size: (u32, u32)) -> windows
 }
 
 /// Where a picture is, at about this size (Wallhaven has the full one only)
-/// or as a small card.
+/// or as a small card. `None` for generative pictures, drawn locally.
 pub fn address(id: &str, (w, h): (u32, u32), small: bool) -> Option<String> {
     if !safe_id(id) {
         return None;
@@ -213,6 +273,9 @@ pub fn address(id: &str, (w, h): (u32, u32), small: bool) -> Option<String> {
     }
     if let Some(n) = id.strip_prefix("ps-") {
         return Some(format!("{PICSUM}/id/{n}/{w}/{h}.jpg"));
+    }
+    if id.starts_with("gen-") {
+        return None;
     }
     Some(format!("{BING}/th?id={id}_UHD.jpg&w={w}&h={h}&rs=1&c=4"))
 }
@@ -279,7 +342,6 @@ mod tests {
     fn every_day_has_another_page_until_all_were_shown() {
         let pages: Vec<i64> = (0..12).map(|d| page_of(20_000 + d, 12).0).collect();
         assert!((1..=12).all(|p| pages.contains(&p)));
-        // The next time round another of the page's pictures comes first.
         assert_eq!(page_of(20_012, 12).0, page_of(20_000, 12).0);
         assert_eq!(page_of(20_012, 12).1, page_of(20_000, 12).1 + 1);
         assert_eq!(page_of(5, 1).0, 1);
@@ -302,6 +364,7 @@ mod tests {
         assert_eq!(address("wh-ly9qzq-png", HD, true).unwrap(), "https://th.wallhaven.cc/lg/ly/ly9qzq.jpg");
         assert_eq!(address("ps-1015", HD, false).unwrap(), "https://picsum.photos/id/1015/1920/1080.jpg");
         assert!(address("OHR.A_1", HD, true).unwrap().starts_with("https://www.bing.com/th?id=OHR.A_1_UHD.jpg&w=320&h=180"));
+        assert_eq!(address("gen-moon-1", HD, false), None);
         for bad in ["wh-ly", "x-1", "OHR.a/../b", "OHR.a&url=evil"] {
             assert_eq!(address(bad, HD, false), None, "{bad}");
         }
@@ -309,7 +372,7 @@ mod tests {
 
     #[test]
     fn a_file_name_leads_back_to_its_picture() {
-        for id in ["OHR.OldTown_EN-US123", "wh-ly9qzq-jpg", "ps-1015"] {
+        for id in ["OHR.OldTown_EN-US123", "wh-ly9qzq-jpg", "ps-1015", "gen-moon-1"] {
             assert_eq!(id_of_file(&file_name(id, HD)), Some(id));
         }
         assert_eq!((id_of_file("yours-0.jpg"), id_of_file("holiday.png")), (None, None));
@@ -328,6 +391,16 @@ mod tests {
         for (s, name, _) in SECTIONS {
             assert_eq!(serde_json::from_value::<Section>(json!(name)).unwrap(), s);
             assert_eq!(s.name(), name);
+        }
+    }
+
+    #[test]
+    fn every_section_has_at_least_five_thousand_unique_pictures() {
+        for (s, ..) in SECTIONS {
+            let pics = list(s);
+            assert!(pics.len() >= 5000, "{}: only {}", s.name(), pics.len());
+            let n = pics.iter().map(|p| p.id.as_str()).collect::<std::collections::HashSet<_>>();
+            assert_eq!(n.len(), pics.len(), "{}: duplicate ids", s.name());
         }
     }
 }

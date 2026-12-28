@@ -23,7 +23,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{HSTRING, Interface, PCWSTR, Result};
 
 use crate::render::device::RenderDevice;
-use crate::render::image::{icon_bitmap, upload_pbgra};
+use crate::render::image::upload_pbgra;
 
 /// How a running window's own icon is named among an app's icon sources.
 const WINDOW_PREFIX: &str = "window:";
@@ -186,6 +186,9 @@ pub fn has_icon(exe: &str) -> bool {
 }
 
 /// The icon window `hwnd` shows in its title bar and Alt+Tab, at most `px`.
+/// A window can answer WM_GETICON with the same plain grey tile the shell
+/// hands out for a stale pin; that is filtered out here too, so the dock
+/// moves on to the app's other icon sources instead of drawing a grey square.
 fn window_icon(dev: &RenderDevice, hwnd: isize, px: i32) -> Result<ID2D1Bitmap1> {
     let h = HWND(hwnd as *mut _);
     let ask = |size: usize| {
@@ -195,8 +198,16 @@ fn window_icon(dev: &RenderDevice, hwnd: isize, px: i32) -> Result<ID2D1Bitmap1>
     };
     let class = |which| Some(unsafe { GetClassLongPtrW(h, which) }).filter(|&i| i != 0);
     let icon = ICON_SIZES.into_iter().find_map(ask).or_else(|| class(GCLP_HICON)).or_else(|| class(GCLP_HICONSM)).ok_or_else(|| windows::core::Error::from_hresult(E_FAIL))?;
-    // The icon stays the window's.
-    icon_bitmap(dev, HICON(icon as *mut _), px.max(1) as u32)
+    let wic: IWICImagingFactory = unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)? };
+    let src = unsafe { wic.CreateBitmapFromHICON(HICON(icon as *mut _))? };
+    let conv = unsafe { wic.CreateFormatConverter()? };
+    unsafe { conv.Initialize(&src, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeMedianCut)? };
+    let (w, h, buf) = pixels_of(&conv.cast()?)?;
+    if plain_shell_icon(&buf) {
+        return Err(windows::core::Error::from_hresult(E_FAIL));
+    }
+    let (w, h, buf) = resized(&wic, (w, h, premultiplied(buf)), px.max(1) as u32)?;
+    upload_pbgra(dev, w, h, &buf)
 }
 
 /// Whether an app whose window had no icon is due to be asked again, after
@@ -334,6 +345,9 @@ pub(super) fn hicon_bitmap(dev: &RenderDevice, icon: HICON, px: i32) -> Result<I
         let conv = wic.CreateFormatConverter()?;
         conv.Initialize(&src, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeMedianCut)?;
         let (w, h, buf) = pixels_of(&conv.cast()?)?;
+        if plain_shell_icon(&buf) {
+            return Err(windows::core::Error::from_hresult(E_FAIL));
+        }
         let (w, h, buf) = resized(&wic, (w, h, premultiplied(buf)), side)?;
         upload_pbgra(dev, w, h, &buf)
     }
@@ -350,6 +364,9 @@ pub(super) fn image_file_bitmap(dev: &RenderDevice, path: &str, px: i32) -> Resu
     }
     let bytes = std::fs::read(path).map_err(|_| fail())?;
     let (w, h, buf) = crate::render::image::decode_pixels(&bytes, side)?;
+    if plain_shell_icon(&buf) {
+        return Err(fail());
+    }
     let wic: IWICImagingFactory = unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)? };
     let (w, h, buf) = resized(&wic, (w, h, buf), side)?;
     upload_pbgra(dev, w, h, &buf)
@@ -363,6 +380,9 @@ pub(super) fn pidl_icon(dev: &RenderDevice, pidl: &[u8], px: i32) -> Result<ID2D
     let factory: IShellItemImageFactory = unsafe { SHCreateItemFromIDList(aligned.as_ptr().cast::<ITEMIDLIST>()) }?;
     let wic: IWICImagingFactory = unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)? };
     let (w, h, buf) = factory_pixels(&wic, &factory, px, SIIGBF_ICONONLY)?;
+    if plain_shell_icon(&buf) {
+        return Err(windows::core::Error::from_hresult(E_FAIL));
+    }
     let (w, h, buf) = resized(&wic, (w, h, buf), side)?;
     upload_pbgra(dev, w, h, &buf)
 }
@@ -565,6 +585,7 @@ mod tests {
         let tile = |p: [u8; 4]| -> Vec<u8> { (0..32 * 32).flat_map(|_| p).collect() };
         // The flat grey square the shell hands out for an app it can't resolve.
         assert!(plain_shell_icon(&tile([170, 170, 170, 255])));
+        assert!(plain_shell_icon(&tile([158, 158, 158, 255])), "the exact grey tile seen in the dock");
         assert!(plain_shell_icon(&tile([190, 188, 186, 255])));
         assert!(plain_shell_icon(&[]));
         // A coloured icon, a dark single-colour glyph on transparency, and a
@@ -615,6 +636,32 @@ mod tests {
             }
         }
     }
+
+    /// A long-running dock must not hold an unbounded number of bitmaps:
+    /// the oldest entries (and their retry bookkeeping) are dropped.
+    #[test]
+    fn icon_cache_evicts_the_oldest_entries() {
+        use std::time::Duration;
+        let mut cache = IconCache::default();
+        let now = Instant::now();
+        for i in 0..CACHE_KEEP + 12 {
+            let k = (format!("app-{i}"), 24);
+            cache.remember(k.clone(), vec![format!("exe-{i}")], None);
+            // Pin exact LRU order in the past: smaller i is older, and the
+            // fresh entry's Instant::now() is always newer than every one.
+            if let Some((_, _, at)) = cache.map.get_mut(&k) {
+                *at = now - Duration::from_millis((CACHE_KEEP + 20 - i) as u64);
+            }
+            cache.waiting.insert(k, (now, 1));
+        }
+        assert_eq!(cache.map.len(), CACHE_KEEP);
+        let oldest = ("app-0".to_string(), 24);
+        assert!(!cache.map.contains_key(&oldest));
+        assert!(!cache.waiting.contains_key(&oldest));
+        assert!(!cache.map.contains_key(&("app-11".to_string(), 24)));
+        assert!(cache.map.contains_key(&("app-12".to_string(), 24)));
+        assert!(cache.map.contains_key(&(format!("app-{}", CACHE_KEEP + 11), 24)));
+    }
 }
 
 /// Whether the shell can still find an entry (an uninstalled app's pin
@@ -635,24 +682,42 @@ pub fn shell_name(source: &str) -> Option<String> {
     }
 }
 
+/// Bitmaps held in memory; a long-running dock sees many apps and zoom sizes.
+const CACHE_KEEP: usize = 256;
+
 /// Icons by app (group key) and size; a failed lookup is remembered too.
 #[derive(Default)]
 pub struct IconCache {
     /// With the sources it came from: other sources (a new custom icon)
-    /// look it up again.
-    map: HashMap<(String, i32), (Vec<String>, Option<ID2D1Bitmap1>)>,
+    /// look it up again, and when it was last used for bounded eviction.
+    map: HashMap<(String, i32), (Vec<String>, Option<ID2D1Bitmap1>, Instant)>,
     /// Apps whose window had no icon yet: when it was last asked, and how
     /// often before.
     waiting: HashMap<(String, i32), (Instant, u32)>,
 }
 
 impl IconCache {
+    fn remember(&mut self, k: (String, i32), sources: Vec<String>, bmp: Option<ID2D1Bitmap1>) {
+        self.map.insert(k, (sources, bmp, Instant::now()));
+        if self.map.len() > CACHE_KEEP {
+            let mut oldest: Vec<_> = self.map.iter().map(|(key, (_, _, at))| (key.clone(), *at)).collect();
+            oldest.sort_by_key(|(_, at)| *at);
+            for (key, _) in oldest.iter().take(self.map.len() - CACHE_KEEP) {
+                self.map.remove(key);
+                self.waiting.remove(key);
+            }
+        }
+    }
+}
+
+impl IconCache {
     /// The icon for `key`, from the first of `sources` that has one.
     pub fn get(&mut self, dev: &RenderDevice, key: &str, sources: &[String], px: i32) -> Option<ID2D1Bitmap1> {
         let k = (key.to_string(), px);
-        if let Some((was, v)) = self.map.get(&k)
+        if let Some((was, v, at)) = self.map.get_mut(&k)
             && was.as_slice() == sources
         {
+            *at = Instant::now();
             let again = self.waiting.get(&k).is_some_and(|&(at, tries)| retry_due(tries, at.elapsed()));
             if !again {
                 return v.clone();
@@ -676,7 +741,7 @@ impl IconCache {
         if bmp.is_none() {
             crate::log::debug(&format!("icons: no picture for {key} from {} sources", sources.len()));
         }
-        self.map.insert(k, (sources.to_vec(), bmp.clone()));
+        self.remember(k, sources.to_vec(), bmp.clone());
         bmp
     }
 
@@ -684,9 +749,10 @@ impl IconCache {
     /// has at `small` px (see `zoom_pixels`).
     pub fn get_zoom(&mut self, dev: &RenderDevice, key: &str, sources: &[String], small: i32, large: i32) -> Option<ID2D1Bitmap1> {
         let k = (format!("zoom:{key}"), large);
-        if let Some((was, v)) = self.map.get(&k)
+        if let Some((was, v, at)) = self.map.get_mut(&k)
             && was.as_slice() == sources
         {
+            *at = Instant::now();
             return v.clone();
         }
         // Only the shell's icons come in sizes of their own; a window's
@@ -697,7 +763,7 @@ impl IconCache {
         }
         match zoom_pixels(first, small, large).and_then(|(w, h, px)| upload_pbgra(dev, w, h, &px)) {
             Ok(bmp) => {
-                self.map.insert(k, (sources.to_vec(), Some(bmp.clone())));
+                self.remember(k, sources.to_vec(), Some(bmp.clone()));
                 Some(bmp)
             }
             Err(_) => self.get(dev, key, sources, large),

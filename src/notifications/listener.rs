@@ -149,20 +149,28 @@ fn serve(l: &UserNotificationListener, tx: &EventSender, rx: &Receiver<Cmd>, eve
     log::debug(&format!("notifications: change events {}", if events { "on" } else { "off, polling" }));
     let mut active = true;
     let mut last = 0u64;
+    // When the notification broker cannot unmarshal its WinRT interface
+    // (0x80040154), stop retrying it on every tick: UIA is the working path.
+    let mut broken = false;
     let mut send = |l: &UserNotificationListener| {
-        let items = match read_all(l) {
-            Ok(items) => Some(items),
-            Err(e) => {
-                log::debug(&format!("notifications read failed, using UI Automation: {e}"));
-                Some(read_toasts_uia())
+        let items = if broken {
+            read_toasts_uia()
+        } else {
+            match read_all(l) {
+                Ok(items) => items,
+                Err(e) => {
+                    log::debug(&format!("notifications read failed, using UI Automation: {e}"));
+                    if e.code().0 == 0x8004_0154u32 as i32 {
+                        broken = true;
+                    }
+                    read_toasts_uia()
+                }
             }
         };
-        if let Some(items) = items {
-            let h = digest(&items);
-            if h != last {
-                last = h;
-                tx.send(AppEvent::Notifications(items));
-            }
+        let h = digest(&items);
+        if h != last {
+            last = h;
+            tx.send(AppEvent::Notifications(items));
         }
     };
     send(l);
@@ -295,16 +303,26 @@ fn read_toasts_uia() -> Vec<NotifItem> {
         BOOL(1)
     }
 
-    let Ok(uia): Result<IUIAutomation> = (unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }) else {
-        return Vec::new();
-    };
+    // Reuse the COM automation object across polls: creating it every few
+    // seconds was a steady source of CPU and handle churn on long runs.
+    thread_local! {
+        static UIA: std::cell::RefCell<Option<(IUIAutomation, windows::Win32::UI::Accessibility::IUIAutomationCondition)>> = const { std::cell::RefCell::new(None) };
+    }
+    let cached = UIA.with(|slot| {
+        if slot.borrow().is_none() {
+            if let Ok(uia) = unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
+                && let Ok(cond) = unsafe { uia.CreateTrueCondition() }
+            {
+                *slot.borrow_mut() = Some((uia, cond));
+            }
+        }
+        slot.borrow().as_ref().map(|(u, c)| (u.clone(), c.clone()))
+    });
+    let Some((uia, true_condition)) = cached else { return Vec::new() };
     let mut windows: Vec<HWND> = Vec::new();
     unsafe {
         let _ = EnumWindows(Some(collect), LPARAM(&mut windows as *mut _ as isize));
     }
-    let Ok(true_condition) = (unsafe { uia.CreateTrueCondition() }) else {
-        return Vec::new();
-    };
     let now = crate::clipboard::panel::now_unix_ms() as i64;
     let mut out = Vec::new();
     for hwnd in windows {

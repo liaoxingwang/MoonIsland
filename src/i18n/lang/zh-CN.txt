@@ -734,3 +734,10 @@ Calculator	计算器
 {} days until {}	距{1}还有 {0} 天
 Apps and settings	应用和设置
 Web	网页
+Moon	月色
+Ink	水墨
+Fluid	流光
+Pixel	像素
+Festival	节日
+Neon Glow	霓虹夜色
+Polar Aurora	极光之夜

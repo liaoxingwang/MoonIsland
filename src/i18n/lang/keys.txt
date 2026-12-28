@@ -153,6 +153,7 @@ Events from the calendars you use
 Every screen
 Extend
 F1
+Festival
 Fetched from LRCLIB using only the song title and artist
 File shelf
 Files
@@ -162,6 +163,7 @@ Fit
 Fitted to its apps, or along the whole edge like Windows' taskbar
 Floating
 Floating shape only
+Fluid
 Fog
 Folder
 Folder with 1 item
@@ -213,6 +215,7 @@ Icons grow under the pointer
 Images
 In Explorer and on the desktop; arrow keys go on, Space or Esc closes
 In {} days
+Ink
 Install
 Install and restart
 Install update
@@ -281,6 +284,7 @@ Mobile hotspot
 Mobile hotspot isn't available on this connection
 Mono
 Mono audio
+Moon
 MoonIsland Settings
 MoonIsland Setup
 MoonIsland is removed
@@ -311,6 +315,7 @@ Nearby sharing
 Needs Office or LibreOffice (free)
 Needs a password: opening Windows' Wi-Fi list
 Neon
+Neon Glow
 Network and internet
 Network on the dock
 Network speed always shown
@@ -414,7 +419,9 @@ Pick an area or a window, from any app
 Pin to taskbar
 Pinned
 Pinned items are always kept
+Pixel
 Player to follow
+Polar Aurora
 Pop up when Windows' banners are off
 Popup time
 Popups

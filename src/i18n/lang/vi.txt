@@ -734,3 +734,10 @@ Calculator	Máy tính
 {} days until {}	Còn {0} ngày đến {1}
 Apps and settings	Ứng dụng và cài đặt
 Web	Web
+Moon	Trăng
+Ink	Mực
+Fluid	Chảy
+Pixel	Điểm ảnh
+Festival	Lễ hội
+Neon Glow	Ánh neon
+Polar Aurora	Cực quang

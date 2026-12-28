@@ -234,6 +234,8 @@ pub struct BarScene {
 /// One app's button.
 pub struct TaskCell {
     pub icon: Option<ID2D1Bitmap1>,
+    /// The app's name, for a coloured initial when no icon can be read.
+    pub label: String,
     /// A larger one, for when it grows under the pointer.
     pub large: Option<ID2D1Bitmap1>,
     /// Unread notifications, as its badge says it.
@@ -1053,7 +1055,18 @@ fn task(p: &mut Painter, cell: RectF, t: &TaskCell, accent: Rgba, look: &Look) {
     match (&t.icon, &t.large) {
         (_, Some(large)) if zoom >= ZOOM_MIN => p.scaled_image(large, icon),
         (Some(bmp), _) => p.crisp_image(bmp, icon),
-        (None, _) => p.icon(GLYPH_APP, icon, ICON * 0.8 * zoom, theme.subtext),
+        (None, _) => {
+            let badge = Rgba(accent.0, accent.1, accent.2, 0xDD);
+            p.round_rect(icon, icon.w * 0.24, badge);
+            let initial = t.label.chars().next().and_then(|c| c.to_uppercase().next()).unwrap_or('?');
+            p.text(&initial.to_string(), icon, &TextStyle {
+                size: icon.w * 0.52,
+                weight: 700,
+                color: Rgba(0xFF, 0xFF, 0xFF, 0xFF),
+                align: Align::Center,
+                ..TextStyle::default()
+            });
+        }
     }
     if let Some(n) = &t.badge {
         let st = TextStyle { size: BADGE_TEXT, weight: 700, color: Rgba(0xFF, 0xFF, 0xFF, 0xFF), align: Align::Center, ..TextStyle::default() };
@@ -1497,6 +1510,7 @@ mod tests {
         use crate::ui::painter::shot;
         let app = |p: &mut Painter, glyph, c, (running, active), badge: Option<&str>| TaskCell {
             icon: Some(shot::app_icon(p, 40, glyph, c)),
+            label: String::new(),
             large: Some(shot::app_icon(p, 80, glyph, c)),
             badge: badge.map(Into::into),
             running,
