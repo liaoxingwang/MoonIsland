@@ -734,23 +734,3 @@ Calculator	電卓
 {} days until {}	{1}まであと{0}日
 Apps and settings	アプリと設定
 Web	ウェブ
-Moon	月
-Ink	水墨
-Fluid	流光
-Pixel	ピクセル
-Festival	祭典
-Neon Glow	ネオンの夜
-Polar Aurora	オーロラの夜
-Sakura	桜
-Cyber City	サイバー都市
-Deep Ocean	深海
-Dunes	砂丘
-Glass	ガラス
-Retro Pop	レトロポップ
-Galaxy	銀河
-Dreamscape	夢の風景
-Neon Rain	ネオンの雨
-Oriental	東洋
-Pixel Arcade	ピクセルアーケード
-Polar Light	極光
-Festive Nights	祭りの夜

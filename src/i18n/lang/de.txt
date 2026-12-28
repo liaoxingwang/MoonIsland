@@ -734,23 +734,3 @@ Calculator	Rechner
 {} days until {}	{0} Tage bis {1}
 Apps and settings	Apps und Einstellungen
 Web	Web
-Moon	Mond
-Ink	Tinte
-Fluid	Fluid
-Pixel	Pixel
-Festival	Festival
-Neon Glow	Neonlicht
-Polar Aurora	Polarlichter
-Sakura	Kirschblüte
-Cyber City	Cyber-Stadt
-Deep Ocean	Tiefsee
-Dunes	Dünen
-Glass	Glas
-Retro Pop	Retro-Pop
-Galaxy	Galaxie
-Dreamscape	Traumland
-Neon Rain	Neonregen
-Oriental	Orient
-Pixel Arcade	Pixel-Arcade
-Polar Light	Polarlicht
-Festive Nights	Festnächte

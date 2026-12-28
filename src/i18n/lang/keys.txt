@@ -120,14 +120,12 @@ Ctrl+Shift+S
 Ctrl+Space
 Custom
 Cyan
-Cyber City
 DISK
 Daily
 Data & about
 Data folder
 Data usage
 Date and time
-Deep Ocean
 Default apps
 Delete it?
 Delete settings and history too
@@ -138,13 +136,11 @@ Display
 Down and up beside the icon, every second
 Drag all
 Drag over an area, or click a window  ·  Enter takes everything  ·  Esc
-Dreamscape
 Drive {}
 Drives
 Drizzle
 Drop files here
 Drop pictures, videos or documents here
-Dunes
 Duplicate
 Dynamic Island and dock
 Ember
@@ -157,8 +153,6 @@ Events from the calendars you use
 Every screen
 Extend
 F1
-Festival
-Festive Nights
 Fetched from LRCLIB using only the song title and artist
 File shelf
 Files
@@ -168,7 +162,6 @@ Fit
 Fitted to its apps, or along the whole edge like Windows' taskbar
 Floating
 Floating shape only
-Fluid
 Fog
 Folder
 Folder with 1 item
@@ -186,7 +179,6 @@ Frost
 Full over maximised windows
 Full width
 GPU
-Galaxy
 Game Mode
 Games and videos get the whole screen
 Gap from edge
@@ -196,7 +188,6 @@ Get LibreOffice
 Getting today's pictures…
 Ghibli
 GitHub couldn't be asked
-Glass
 Google Calendar, Outlook or Todoist, by their secret link
 Hang from the edge like the notch, or float above it
 Hanging
@@ -222,7 +213,6 @@ Icons grow under the pointer
 Images
 In Explorer and on the desktop; arrow keys go on, Space or Esc closes
 In {} days
-Ink
 Install
 Install and restart
 Install update
@@ -291,7 +281,6 @@ Mobile hotspot
 Mobile hotspot isn't available on this connection
 Mono
 Mono audio
-Moon
 MoonIsland Settings
 MoonIsland Setup
 MoonIsland is removed
@@ -322,8 +311,6 @@ Nearby sharing
 Needs Office or LibreOffice (free)
 Needs a password: opening Windows' Wi-Fi list
 Neon
-Neon Glow
-Neon Rain
 Network and internet
 Network on the dock
 Network speed always shown
@@ -413,7 +400,6 @@ Open {}
 Opens Windows' search
 Opens the Search tab from any app
 Or copy a website's link or a program's path, then press Paste link.
-Oriental
 Over maximised windows
 PC screen only
 Paired
@@ -428,11 +414,7 @@ Pick an area or a window, from any app
 Pin to taskbar
 Pinned
 Pinned items are always kept
-Pixel
-Pixel Arcade
 Player to follow
-Polar Aurora
-Polar Light
 Pop up when Windows' banners are off
 Popup time
 Popups
@@ -467,9 +449,7 @@ Remove MoonIsland from this PC?
 Removing. Windows may ask for your permission…
 Rest the pointer on the island at the top of the screen to open it. It starts with Windows; that and everything else is in its Settings.
 Restart
-Retro Pop
 Right
-Sakura
 Same as Windows
 Saved as {}
 Saved just now

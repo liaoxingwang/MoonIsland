@@ -734,23 +734,3 @@ Calculator	कैलकुलेटर
 {} days until {}	{1} तक {0} दिन
 Apps and settings	ऐप और सेटिंग्स
 Web	वेब
-Moon	चाँद
-Ink	स्याही
-Fluid	तरल
-Pixel	पिक्सेल
-Festival	त्योहार
-Neon Glow	नियॉन चमक
-Polar Aurora	ध्रुवीय ज्योति
-Sakura	साकुरा
-Cyber City	साइबर शहर
-Deep Ocean	गहरा समुद्र
-Dunes	रेगिस्तान
-Glass	काँच
-Retro Pop	रेट्रो पॉप
-Galaxy	आकाशगंगा
-Dreamscape	स्वप्न दृश्य
-Neon Rain	नियॉन बारिश
-Oriental	पूर्वी
-Pixel Arcade	पिक्सेल आर्केड
-Polar Light	ध्रुवीय प्रकाश
-Festive Nights	उत्सव की रातें

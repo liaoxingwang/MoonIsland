@@ -11,7 +11,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, GWLP_USERDATA, GetWindowLongPtrW, IDC_ARROW, LoadCursorW,
     DestroyWindow, ENDSESSION_CLOSEAPP, MA_NOACTIVATE, PostQuitMessage, RegisterClassExW, SetWindowLongPtrW, WM_CLOSE, WM_DESTROY, WM_ENDSESSION, WM_MOUSEACTIVATE, WNDCLASSEXW,
-    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOPMOST, WS_POPUP, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+    WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_EX_LAYERED, WS_EX_TRANSPARENT,
     GWL_EXSTYLE, LWA_ALPHA, SetLayeredWindowAttributes,
 };
 use windows::core::{PCWSTR, Result, w};
@@ -48,11 +48,11 @@ pub fn create() -> Result<HWND> {
         };
         RegisterClassExW(&wc);
         // Layered (fully opaque) so WS_EX_TRANSPARENT can make the closed
-        // island click-through; see `set_click_through`. WS_EX_APPWINDOW (in
-        // place of a tool window) gives Windows' own taskbar a button with
-        // the project logo, as it has for any other app.
+        // island click-through; see `set_click_through`. A tool window has
+        // no button of its own on Windows' taskbar: only the Settings
+        // window shows there, and it goes away when that window is closed.
         let hwnd = CreateWindowExW(
-            WS_EX_APPWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED,
+            WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED,
             CLASS_NAME,
             w!("MoonIsland"),
             WS_POPUP,
@@ -145,7 +145,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 }
             }
         }
-        // Alt+F4 in the search field closes the island, never the app.
+        // The island itself has no taskbar button; Alt+F4 (or any stray
+        // close) must not end the whole app.
         if msg == WM_CLOSE {
             return LRESULT(0);
         }

@@ -734,23 +734,3 @@ Calculator	Máy tính
 {} days until {}	Còn {0} ngày đến {1}
 Apps and settings	Ứng dụng và cài đặt
 Web	Web
-Moon	Trăng
-Ink	Mực
-Fluid	Chảy
-Pixel	Điểm ảnh
-Festival	Lễ hội
-Neon Glow	Ánh neon
-Polar Aurora	Cực quang
-Sakura	Hoa anh đào
-Cyber City	Thành phố cyber
-Deep Ocean	Biển sâu
-Dunes	Cồn cát
-Glass	Kính
-Retro Pop	Pop cổ điển
-Galaxy	Thiên hà
-Dreamscape	Cảnh mộng
-Neon Rain	Mưa neon
-Oriental	Phương Đông
-Pixel Arcade	Arcade pixel
-Polar Light	Ánh cực quang
-Festive Nights	Đêm lễ hội

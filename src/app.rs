@@ -2210,7 +2210,8 @@ impl App {
                 Some(LRESULT(0))
             }
             WM_CLOSE => {
-                // Alt+F4 while typing in the island.
+                // Alt+F4 while typing in the island collapses it; the app
+                // keeps running (its taskbar button belongs to Settings).
                 self.collapse();
                 Some(LRESULT(0))
             }

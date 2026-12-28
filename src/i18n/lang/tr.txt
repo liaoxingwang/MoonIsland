@@ -734,23 +734,3 @@ Calculator	Hesap makinesi
 {} days until {}	{1} için {0} gün
 Apps and settings	Uygulamalar ve ayarlar
 Web	Web
-Moon	Ay
-Ink	Mürekkep
-Fluid	Akışkan
-Pixel	Piksel
-Festival	Festival
-Neon Glow	Neon Işığı
-Polar Aurora	Kuzey Işıkları
-Sakura	Sakura
-Cyber City	Siber şehir
-Deep Ocean	Derin okyanus
-Dunes	Kum tepeleri
-Glass	Cam
-Retro Pop	Retro pop
-Galaxy	Galaksi
-Dreamscape	Rüya manzarası
-Neon Rain	Neon yağmuru
-Oriental	Doğu
-Pixel Arcade	Piksel atari
-Polar Light	Kutup ışığı
-Festive Nights	Şenlik geceleri

@@ -1,17 +1,17 @@
 //! The Wallpapers tab: the sections' chips, and two rows of pictures that
 //! scroll sideways.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::HashMap;
 
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 use windows::Win32::System::SystemInformation::GetTickCount64;
 
 use super::sources::{Picture, SECTIONS, Section};
-use crate::i18n::{tr, trf};
-use super::{News, Pick, choose, daily, look, screen_size, thumb};
+use crate::i18n::tr;
+use super::{News, Pick, choose, daily, look, mine, screen_size};
 use crate::calendar::dates::Day;
 use crate::config::{Rgba, Theme};
-use crate::events::{AppEvent, EventSender};
+use crate::events::AppEvent;
 use crate::layout::RectF;
 use crate::log;
 use crate::panels::{Ctx, Panel, PanelId};
@@ -20,7 +20,7 @@ use crate::settings::edit::save_key;
 use crate::ui::hit::{Action, HitRegion};
 use crate::ui::painter::{Align, Painter, TextStyle};
 
-const HEAD_H: f32 = 76.0;
+const HEAD_H: f32 = 28.0;
 const GAP: f32 = 8.0;
 const ROWS: usize = 2;
 const RADIUS: f32 = 12.0;
@@ -35,17 +35,11 @@ const CHIP_PAD: f32 = 8.0;
 const CHIP_PAD_MIN: f32 = 2.5;
 const CHIP_TEXT: f32 = 11.5;
 const CHIP_GAP: f32 = 2.0;
-/// Twenty-nine sections in three rows of ten, so names stay readable.
-const CHIP_ROWS: usize = 3;
-const CHIP_PER_ROW: usize = 10;
-const CHIP_ROW_GAP: f32 = 3.0;
+/// The button that adds one of the user's own pictures.
+const ADD_W: f32 = 22.0;
 /// The list is looked up again after this long, and sooner after a failure.
 const FRESH_MS: u64 = 2 * 60 * 60_000;
 const RETRY_MS: u64 = 20_000;
-/// Card bitmaps kept in memory; with 12,000 pictures per section they are
-/// loaded only for the cards on screen and evicted oldest first.
-const THUMB_KEEP: usize = 160;
-const PENDING_KEEP: usize = 64;
 
 const GLYPH_CHECK: char = '\u{E73E}';
 const GLYPH_EMPTY: char = '\u{E91B}';
@@ -60,15 +54,16 @@ pub enum WallAction {
     Choose(Pick),
     ToggleDaily,
     Retry,
+    /// Opens Windows' file picker and copies a picture into our folder.
+    Add,
+    /// Forgets one of the user's own pictures.
+    Remove(String),
 }
 
 /// What the tab knows of one section.
 #[derive(Default)]
 struct Shelf {
     pictures: Vec<Picture>,
-    /// The same list as `Pick`s, built once: 12,000 String clones per frame
-    /// would make switching and scrolling stutter.
-    cards: Vec<Pick>,
     looking: bool,
     /// When (and on which day) it was last looked up, and whether that worked.
     looked: Option<(u64, i64, bool)>,
@@ -114,9 +109,6 @@ pub struct WallPanel {
     /// Chosen by a click, so opening the tab keeps to it.
     section_picked: bool,
     thumbs: HashMap<Pick, ID2D1Bitmap1>,
-    order: VecDeque<Pick>,
-    pending: HashSet<Pick>,
-    tx: Option<EventSender>,
     current: Option<Pick>,
     changes: Changes,
     trouble: Option<String>,
@@ -146,12 +138,6 @@ fn cards(pictures: &[Picture]) -> Vec<Pick> {
     let mut out: Vec<Pick> = pictures.iter().map(|p| Pick::Picture(p.id.clone())).collect();
     out.insert(out.len().min(1), Pick::Yours);
     out
-}
-
-/// Replaces a shelf's list and rebuilds its cards only when the list changes.
-fn set_pictures(shelf: &mut Shelf, pictures: Vec<Picture>) {
-    shelf.cards = cards(&pictures);
-    shelf.pictures = pictures;
 }
 
 /// The chips' padding and text size, so that `n` of them with `text` of names
@@ -212,35 +198,32 @@ impl WallPanel {
         hits.push(HitRegion { rect: both, action: Action::Wall(WallAction::ToggleDaily), drag: false });
 
         let st = TextStyle { size: CHIP_TEXT, weight: 600, align: Align::Center, ..TextStyle::default() };
-        let row_h = (r.h - CHIP_ROW_GAP * (CHIP_ROWS - 1) as f32) / CHIP_ROWS as f32;
-        let chip_h = row_h.min(CHIP_H);
-        let room = words.x - r.x;
-        for row in 0..CHIP_ROWS {
-            let start = row * CHIP_PER_ROW;
-            let items = &SECTIONS[start..(start + CHIP_PER_ROW).min(SECTIONS.len())];
-            // A little more than measured: each width is rounded up below.
-            let names: f32 = items.iter().map(|(_, _, name)| p.text_width(tr(name), &st) + 1.0).sum();
-            let (pad, size) = chip_fit(names, items.len(), room);
-            let st = TextStyle { size, ..st };
-            let mut x = r.x;
-            let y = r.y + row as f32 * (row_h + CHIP_ROW_GAP) + (row_h - chip_h) / 2.0;
-            for (section, _, name) in items {
-                let name = tr(name);
-                let w = p.text_width(name, &st).ceil() + 2.0 * pad;
-                let chip = RectF { x, y, w, h: chip_h };
-                let here = *section == self.section;
-                p.light_as(chip, chip_h / 2.0);
-                if here {
-                    p.round_rect(chip, chip_h / 2.0, Rgba(theme.text.0, theme.text.1, theme.text.2, 0x28));
-                }
-                p.text(name, chip, &TextStyle { color: if here { theme.text } else { theme.subtext }, ..st });
-                if self.daily == Some(*section) {
-                    p.circle(chip.x + chip.w - 4.0, chip.y + 5.0, 2.0, theme.accent);
-                }
-                hits.push(HitRegion { rect: RectF { w: w + CHIP_GAP, y: r.y + row as f32 * (row_h + CHIP_ROW_GAP), h: row_h, ..chip }, action: Action::Wall(WallAction::Section(*section)), drag: false });
-                x += w + CHIP_GAP;
+        // A little more than measured: each width is rounded up below.
+        let names: f32 = SECTIONS.iter().map(|(_, _, name)| p.text_width(tr(name), &st) + 1.0).sum();
+        let (pad, size) = chip_fit(names, SECTIONS.len(), words.x - r.x - ADD_W - CHIP_GAP);
+        let st = TextStyle { size, ..st };
+        let mut x = r.x;
+        for (section, _, name) in SECTIONS {
+            let name = tr(name);
+            let w = p.text_width(name, &st).ceil() + 2.0 * pad;
+            let chip = RectF { x, y: r.y + (r.h - CHIP_H) / 2.0, w, h: CHIP_H };
+            let here = section == self.section;
+            p.light_as(chip, CHIP_H / 2.0);
+            if here {
+                p.round_rect(chip, CHIP_H / 2.0, Rgba(theme.text.0, theme.text.1, theme.text.2, 0x28));
             }
+            p.text(name, chip, &TextStyle { color: if here { theme.text } else { theme.subtext }, ..st });
+            if self.daily == Some(section) {
+                p.circle(chip.x + chip.w - 4.0, chip.y + 5.0, 2.0, theme.accent);
+            }
+            hits.push(HitRegion { rect: RectF { w: w + CHIP_GAP, y: r.y, h: r.h, ..chip }, action: Action::Wall(WallAction::Section(section)), drag: false });
+            x += w + CHIP_GAP;
         }
+        // One more chip: bring in a picture of your own.
+        let add = RectF { x, y: r.y + (r.h - CHIP_H) / 2.0, w: ADD_W, h: CHIP_H };
+        p.light_as(add, CHIP_H / 2.0);
+        p.text("+", add, &TextStyle { color: theme.text, ..st });
+        hits.push(HitRegion { rect: add, action: Action::Wall(WallAction::Add), drag: false });
     }
 
     /// What went wrong, over the cards' lower edge.
@@ -305,13 +288,15 @@ impl WallPanel {
             p.text(tr("Getting today's pictures…"), RectF { y: mid - 10.0, h: 20.0, ..r }, &st);
             return;
         }
-        let label = tr("Try again");
+        let own = self.section == Section::Custom;
+        let label = if own { tr("Add your own") } else { tr("Try again") };
         let bst = TextStyle { weight: 600, color: theme.text, ..st };
         let bw = (p.text_width(label, &bst).ceil() + 28.0).max(100.0);
         let b = RectF { x: r.x + r.w / 2.0 - bw / 2.0, y: mid - 15.0, w: bw, h: 30.0 };
         p.round_rect(b, 15.0, Rgba(theme.text.0, theme.text.1, theme.text.2, 0x24));
         p.text(label, b, &bst);
-        hits.push(HitRegion { rect: b, action: Action::Wall(WallAction::Retry), drag: false });
+        let action = if own { WallAction::Add } else { WallAction::Retry };
+        hits.push(HitRegion { rect: b, action: Action::Wall(action), drag: false });
     }
 
     fn look(&mut self, ctx: &Ctx) {
@@ -356,27 +341,15 @@ impl WallPanel {
 
     fn news(&mut self, n: &News, ctx: &Ctx) {
         match n {
-            News::Pictures(s, p) => set_pictures(self.shelves.entry(*s).or_default(), p.clone()),
+            News::Pictures(s, p) => self.shelves.entry(*s).or_default().pictures = p.clone(),
             News::Current(c) => self.current = Some(c.clone()),
             News::Thumb(..) if !self.open => {}
-            News::Thumb(pick, b) => {
-                self.pending.remove(pick);
-                match upload_pbgra(ctx.dev, b.w, b.h, &b.px) {
-                    Ok(bmp) => {
-                        self.thumbs.insert(pick.clone(), bmp);
-                        self.order.retain(|p| p != pick);
-                        self.order.push_back(pick.clone());
-                        while self.thumbs.len() > THUMB_KEEP {
-                            if let Some(old) = self.order.pop_front() {
-                                self.thumbs.remove(&old);
-                            } else {
-                                break;
-                            }
-                        }
-                    }
-                    Err(e) => log::debug(&format!("wallpaper card failed: {e}")),
+            News::Thumb(pick, b) => match upload_pbgra(ctx.dev, b.w, b.h, &b.px) {
+                Ok(bmp) => {
+                    self.thumbs.insert(pick.clone(), bmp);
                 }
-            }
+                Err(e) => log::debug(&format!("wallpaper card failed: {e}")),
+            },
             News::Looked(s, r) => {
                 let shelf = self.shelves.entry(*s).or_default();
                 shelf.looking = false;
@@ -410,7 +383,6 @@ impl Panel for WallPanel {
 
     fn on_open(&mut self, ctx: &mut Ctx) {
         self.open = true;
-        self.tx = Some(ctx.tx.clone());
         self.daily = ctx.cfg.wallpapers.section();
         if !self.section_picked {
             self.section = ctx.cfg.wallpapers.from;
@@ -425,60 +397,43 @@ impl Panel for WallPanel {
         // The pictures are read again when next opened.
         self.open = false;
         self.thumbs = HashMap::new();
-        self.order.clear();
-        self.pending.clear();
-        self.tx = None;
     }
 
     fn draw(&mut self, p: &mut Painter, area: RectF, hits: &mut Vec<HitRegion>) {
         let theme = p.theme.clone();
         self.draw_head(p, RectF { h: HEAD_H, y: area.y - 4.0, ..area }, &theme, hits);
         let strip = RectF { y: area.y + HEAD_H, h: area.h - HEAD_H, ..area };
-        if self.shelves.get(&self.section).is_none_or(|s| s.cards.is_empty()) {
+        let shelf = self.shelf();
+        if shelf.pictures.is_empty() {
             self.draw_empty(p, strip, &theme, hits);
             if let Some(t) = &self.trouble {
                 self.draw_trouble(p, strip, t);
             }
             return;
         }
-        let scroll = {
-            let shelf = self.shelf();
-            shelf.scroll = shelf.scroll.clamp(0.0, max_scroll(shelf.cards.len(), strip));
-            crate::ui::scroll::report(strip, shelf.scroll, strip.w + max_scroll(shelf.cards.len(), strip), true);
-            shelf.scroll
-        };
-        let shelf = &self.shelves[&self.section];
-        let cards = &shelf.cards;
-        let total = shelf.pictures.len();
-        let mut ask = Vec::new();
+        let cards = cards(&shelf.pictures);
+        shelf.scroll = shelf.scroll.clamp(0.0, max_scroll(cards.len(), strip));
+        crate::ui::scroll::report(strip, shelf.scroll, strip.w + max_scroll(cards.len(), strip), true);
+        let scroll = shelf.scroll;
         p.push_clip(strip);
         for (i, pick) in cards.iter().enumerate() {
             let r = card_rect(i, strip, scroll);
             if let Some(seen) = visible(r, strip) {
                 self.draw_card(p, r, pick, i == 0, &theme);
                 hits.push(HitRegion { rect: seen, action: Action::Wall(WallAction::Choose(pick.clone())), drag: false });
-                if !self.thumbs.contains_key(pick) && !self.pending.contains(pick) && self.tx.is_some() {
-                    ask.push(pick.clone());
+                // One of the user's own can be forgotten again; drawn last
+                // so the little button wins over the card's click.
+                if let Pick::Picture(id) = pick {
+                    if id.starts_with(mine::PREFIX) {
+                        let del = RectF { x: r.x + 5.0, y: r.y + 5.0, w: 17.0, h: 17.0 };
+                        p.round_rect(del, 8.5, SHADE);
+                        p.text("x", del, &TextStyle { size: 11.0, weight: 600, color: WHITE, align: Align::Center, ..TextStyle::default() });
+                        hits.push(HitRegion { rect: del, action: Action::Wall(WallAction::Remove(id.clone())), drag: false });
+                    }
                 }
             }
         }
         p.pop_clip();
-        if self.pending.len() > PENDING_KEEP {
-            self.pending.clear();
-        }
-        for pick in ask {
-            if let Some(tx) = &self.tx
-                && thumb(tx.clone(), pick.clone())
-            {
-                self.pending.insert(pick);
-            }
-        }
-        let count = trf("{} pictures", &[&total]);
-        let st = TextStyle { size: 10.0, weight: 600, color: Rgba(theme.text.0, theme.text.1, theme.text.2, 0xB0), align: Align::Right, ..TextStyle::default() };
-        let w = p.text_width(&count, &st).ceil() + 14.0;
-        let badge = RectF { x: strip.x + strip.w - w - 8.0, y: strip.y + strip.h - 21.0, w, h: 16.0 };
-        p.round_rect(badge, 8.0, SHADE);
-        p.text(&count, badge, &st);
         if let Some(t) = &self.trouble {
             self.draw_trouble(p, strip, t);
         }
@@ -511,6 +466,21 @@ impl Panel for WallPanel {
                 self.shelf().looked = None;
                 self.trouble = None;
                 self.look(ctx);
+            }
+            WallAction::Add => {
+                // The picker runs its own message loop; the list is sent
+                // back as soon as the chosen file is copied in.
+                if mine::add().is_some() {
+                    self.trouble = None;
+                    self.shelf().looked = None;
+                    self.shelf().looking = false;
+                    super::custom_changed(ctx.tx.clone());
+                }
+            }
+            WallAction::Remove(id) => {
+                mine::remove(id);
+                self.shelf().looked = None;
+                super::custom_changed(ctx.tx.clone());
             }
         }
         true
