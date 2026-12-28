@@ -11,7 +11,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, GWLP_USERDATA, GetWindowLongPtrW, IDC_ARROW, LoadCursorW,
     DestroyWindow, ENDSESSION_CLOSEAPP, MA_NOACTIVATE, PostQuitMessage, RegisterClassExW, SetWindowLongPtrW, WM_CLOSE, WM_DESTROY, WM_ENDSESSION, WM_MOUSEACTIVATE, WNDCLASSEXW,
-    WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOPMOST, WS_POPUP, WS_EX_LAYERED, WS_EX_TRANSPARENT,
     GWL_EXSTYLE, LWA_ALPHA, SetLayeredWindowAttributes,
 };
 use windows::core::{PCWSTR, Result, w};
@@ -34,20 +34,25 @@ thread_local! {
 pub fn create() -> Result<HWND> {
     unsafe {
         let instance = GetModuleHandleW(None)?;
+        let (icon, icon_sm) = crate::window::icon::class_icons();
         let wc = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             style: CS_HREDRAW | CS_VREDRAW,
             lpfnWndProc: Some(wndproc),
             hInstance: instance.into(),
             hCursor: LoadCursorW(None, IDC_ARROW)?,
+            hIcon: icon,
+            hIconSm: icon_sm,
             lpszClassName: CLASS_NAME,
             ..Default::default()
         };
         RegisterClassExW(&wc);
         // Layered (fully opaque) so WS_EX_TRANSPARENT can make the closed
-        // island click-through; see `set_click_through`.
+        // island click-through; see `set_click_through`. WS_EX_APPWINDOW (in
+        // place of a tool window) gives Windows' own taskbar a button with
+        // the project logo, as it has for any other app.
         let hwnd = CreateWindowExW(
-            WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED,
+            WS_EX_APPWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED,
             CLASS_NAME,
             w!("MoonIsland"),
             WS_POPUP,
@@ -61,6 +66,7 @@ pub fn create() -> Result<HWND> {
             None,
         )?;
         SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
+        crate::window::icon::set(hwnd);
         // Desktop windows must opt in before the compositor's host-backdrop
         // (blurred glass) brush shows anything but its flat fallback colour.
         if crate::system::host_backdrop() {

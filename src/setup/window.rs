@@ -170,6 +170,7 @@ fn create(page: Page) -> Result<HWND> {
         RegisterClassExW(&wc);
         let title = HSTRING::from(if matches!(page, Page::Remove { .. }) { tr("Remove MoonIsland") } else { tr("MoonIsland Setup") });
         let hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, CLASS, &title, STYLE, CW_USEDEFAULT, CW_USEDEFAULT, W as i32, H as i32, None, None, Some(instance.into()), None)?;
+        crate::window::icon::set(hwnd);
         let dpi = GetDpiForWindow(hwnd);
         centre(hwnd, dpi);
         glass(hwnd);

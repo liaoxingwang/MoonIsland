@@ -36,27 +36,54 @@ pub fn render(id: &str, (w, h): (u32, u32)) -> Vec<u8> {
 
     let p = palette(seed);
     let detail = ((seed >> 13) & 1) == 1;
+    // One of eight compositions and one of six signature highlights: pictures
+    // of the same style are not the same drawing recoloured.
+    let variant = (seed >> 21) % 8;
+    let decor = (seed >> 25) % 6;
     for y in 0..h {
         let v = y as f32 / h.max(1) as f32;
         let row = 54 + (h - 1 - y) as usize * stride;
         for x in 0..w {
             let u = x as f32 / w.max(1) as f32;
-            let (r, g, b) = match style {
-                "neon" => neon(u, v, &p, seed),
-                "ink" => ink(u, v, &p, seed),
-                "aurora" => aurora(u, v, &p, seed, detail),
-                "fluid" => fluid(u, v, &p, seed),
-                "pixel" => pixel(u, v, &p, seed, w, h),
-                "festival" => festival(u, v, &p, seed, detail),
-                "sakura" => sakura(u, v, &p, seed),
-                "cyber" => cyber(u, v, &p, seed),
-                "ocean" => ocean(u, v, &p, seed),
-                "desert" => desert(u, v, &p, seed),
-                "glass" => glass(u, v, &p, seed),
-                "retro" => retro(u, v, &p, seed),
-                "galaxy" => galaxy(u, v, &p, seed, detail),
-                _ => moon(u, v, &p, seed, detail),
+            let (su, sv) = match variant {
+                1 => (1.0 - u, v),
+                2 => (u, 1.0 - v),
+                3 => (1.0 - u, 1.0 - v),
+                4 => ((u - 0.5) * 0.78 + 0.5, (v - 0.5) * 0.78 + 0.5),
+                5 => ((u - 0.5) * 1.25 + 0.5, (v - 0.5) * 1.25 + 0.5),
+                6 => (u + 0.10 * (v - 0.5), v),
+                7 => (v, u),
+                _ => (u, v),
             };
+            let (su, sv) = (su.clamp(0.0, 1.0), sv.clamp(0.0, 1.0));
+            let (r, g, b) = match style {
+                "neon" => neon(su, sv, &p, seed),
+                "ink" => ink(su, sv, &p, seed),
+                "aurora" => aurora(su, sv, &p, seed, detail),
+                "fluid" => fluid(su, sv, &p, seed),
+                "pixel" => pixel(su, sv, &p, seed, w, h),
+                "festival" => festival(su, sv, &p, seed, detail),
+                "sakura" => sakura(su, sv, &p, seed),
+                "cyber" => cyber(su, sv, &p, seed),
+                "ocean" => ocean(su, sv, &p, seed),
+                "desert" => desert(su, sv, &p, seed),
+                "glass" => glass(su, sv, &p, seed),
+                "retro" => retro(su, sv, &p, seed),
+                "galaxy" => galaxy(su, sv, &p, seed, detail),
+                _ => moon(su, sv, &p, seed, detail),
+            };
+            // Photographic finish over the flat maths: fine grain, a soft
+            // vignette and a little contrast keep a wallpaper from looking
+            // like a plastic gradient at full-screen size.
+            let mut c = [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0];
+            let grain = (noise(u * 311.0, v * 173.0, seed ^ 0x9E37) - 0.5) * 0.045;
+            let vignette = 1.0 - 0.20 * (((u - 0.5) * 1.45).powi(2) + ((v - 0.5) * 1.45).powi(2));
+            for ch in &mut c {
+                let v = ((*ch + grain) * vignette - 0.5) * 1.10 + 0.5;
+                *ch = v.clamp(0.0, 1.0);
+            }
+            let hi = highlight(decor, u, v, seed, &p);
+            let (r, g, b) = rgb([c[0] + hi[0], c[1] + hi[1], c[2] + hi[2]]);
             let i = row + x as usize * 3;
             out[i] = b;
             out[i + 1] = g;
@@ -437,6 +464,44 @@ fn galaxy(u: f32, v: f32, p: &([f32; 3], [f32; 3], [f32; 3]), seed: u64, detail:
     c = [c[0] + core * 0.95, c[1] + core * 0.85, c[2] + core * 0.72];
     let st = stars(u, v, seed, if detail { 0.014 } else { 0.007 });
     rgb([c[0] + st * 0.9, c[1] + st * 0.9, c[2] + st])
+}
+
+/// A signature accent drawn over the finished picture, chosen per id so
+/// each wallpaper has one clear point of interest.
+fn highlight(kind: u64, u: f32, v: f32, seed: u64, p: &([f32; 3], [f32; 3], [f32; 3])) -> [f32; 3] {
+    let cx = 0.26 + ((seed >> 29) % 48) as f32 / 100.0;
+    let cy = 0.24 + ((seed >> 33) % 44) as f32 / 100.0;
+    let col = p.2;
+    let glow = |g: f32| [col[0] * g, col[1] * g, col[2] * g];
+    match kind {
+        0 => {
+            let d = ((u - cx).powi(2) + ((v - cy) * 1.7).powi(2)).sqrt();
+            let r = 0.17 + ((seed >> 37) % 12) as f32 / 100.0;
+            glow((-((d - r) / 0.014).powi(2)).exp() * 0.60)
+        }
+        1 => {
+            let t = u * 0.75 + v * 0.55 - cx;
+            glow((-(t / 0.055).powi(2)).exp() * 0.34)
+        }
+        2 => {
+            let d = ((u - cx).powi(2) + ((v - cy) * 1.6).powi(2)).sqrt();
+            let g = (-d * 5.0).exp() * 0.42;
+            [g * 0.90, g * 0.95, g]
+        }
+        3 => {
+            let g = stars(u, v, seed ^ 0xBEEF, 0.020) * 0.95;
+            [g * 0.92, g * 0.96, g]
+        }
+        4 => {
+            let edge = u.min(1.0 - u).min(v.min(1.0 - v));
+            glow(if (0.012..0.022).contains(&edge) { 0.38 } else { 0.0 })
+        }
+        _ => {
+            let (gx, gy) = ((u * 8.0).fract(), (v * 5.0).fract());
+            let g = if gx < 0.012 || gy < 0.012 { 0.11 } else { 0.0 };
+            [p.1[0] * g, p.1[1] * g, p.1[2] * g]
+        }
+    }
 }
 
 #[cfg(test)]

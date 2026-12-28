@@ -130,7 +130,10 @@ fn run() -> Result<()> {
         store::come_back_after_updates();
         let _queue = ui_thread()?;
 
+        window::icon::identify();
         let hwnd = window::overlay::create()?;
+        // Explorer may still hold a grey placeholder from an older install.
+        window::icon::refresh_shell_icons();
         let (tx, rx) = events::EventSender::new(hwnd);
         if let Some(e) = cfg_err {
             log::debug(&e.to_string());

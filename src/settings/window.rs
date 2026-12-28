@@ -298,6 +298,7 @@ fn create(dev: &RenderDevice) -> Result<()> {
             Some(instance.into()),
             None,
         )?;
+        crate::window::icon::set(hwnd);
         let scale = GetDpiForWindow(hwnd) as f32 / 96.0;
         let _ = SetWindowPos(hwnd, None, 0, 0, (START_W * scale) as i32, (START_H * scale) as i32, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE);
         glass(hwnd);
