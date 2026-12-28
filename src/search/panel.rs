@@ -9,7 +9,7 @@ use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow
 use super::index::Files;
 use super::recent::Recent;
 use super::shell::{Shell, show_in_folder};
-use super::{AppItem, Found, News, Target, rank};
+use super::{AppItem, Found, MODES, Mode, News, Target, rank_mode};
 use crate::clipboard::watch::{Payload, write};
 use crate::config::{Rgba, data_dir};
 use crate::controls::system;
@@ -27,6 +27,9 @@ use crate::ui::painter::{Align, Painter, TextStyle};
 
 const FIELD_H: f32 = 34.0;
 const FIELD_GAP: f32 = 8.0;
+/// The row of search tabs under the field.
+const MODE_H: f32 = 22.0;
+const MODE_GAP: f32 = 6.0;
 const ROW_H: f32 = 30.0;
 /// What was opened before, in two columns.
 const RECENT_HEAD: f32 = 22.0;
@@ -56,6 +59,8 @@ const GLYPH_SUM: char = '\u{E8EF}';
 pub enum SearchAction {
     /// Type here.
     Focus,
+    /// Which kind of thing is looked for.
+    Mode(Mode),
     Open(usize),
     /// Open the folder a file is in.
     Show(usize),
@@ -67,6 +72,8 @@ pub enum SearchAction {
 #[derive(Default)]
 pub struct SearchPanel {
     field: Field,
+    /// What kind of result is being looked for.
+    mode: Mode,
     apps: Vec<AppItem>,
     /// The files for what is typed (or was, until new ones come).
     files: Vec<String>,
@@ -197,7 +204,7 @@ impl SearchPanel {
         self.failed = false;
         // The same result stays selected when better ones come in above it.
         let was = self.found.get(self.selected).filter(|_| self.selected > 0).cloned();
-        self.found = if self.shows_recent() { self.recent.list().to_vec() } else { rank(&self.apps, &self.files, &self.field.text) };
+        self.found = if self.shows_recent() { self.recent.list().to_vec() } else { rank_mode(&self.apps, &self.files, &self.field.text, self.mode) };
         self.selected = was.and_then(|w| self.found.iter().position(|f| *f == w)).unwrap_or(0);
         self.top = scrolled(0, self.selected, self.rows.max(1), self.found.len());
         self.want_icons();
@@ -340,6 +347,26 @@ impl SearchPanel {
     }
 }
 
+impl SearchPanel {
+    /// The four ways of looking: everything, files, apps and the web.
+    fn draw_modes(&self, p: &mut Painter, r: RectF, hits: &mut Vec<HitRegion>) {
+        let theme = p.theme.clone();
+        let base = TextStyle { size: 11.0, weight: 600, color: theme.text, align: Align::Center, ..TextStyle::default() };
+        let mut x = r.x;
+        for m in MODES {
+            let label = tr(m.key());
+            let w = (p.text_width(label, &base).ceil() + 20.0).min(r.w);
+            let cell = RectF { x, w, h: MODE_H, ..r };
+            let on = self.mode == m;
+            p.round_rect(cell, MODE_H / 2.0, if on { theme.accent } else { Rgba(theme.text.0, theme.text.1, theme.text.2, 0x1A) });
+            p.text(label, cell, &TextStyle { color: if on { Rgba(0xFF, 0xFF, 0xFF, 0xFF) } else { theme.text }, ..base });
+            hits.push(HitRegion { rect: cell, action: Action::Search(SearchAction::Mode(m)), drag: false });
+            x += w + MODE_GAP;
+            if x + w > r.x + r.w { break; }
+        }
+    }
+}
+
 impl Panel for SearchPanel {
     fn id(&self) -> PanelId {
         PanelId::Search
@@ -374,7 +401,8 @@ impl Panel for SearchPanel {
         p.icon(GLYPH_SEARCH, RectF { x: bar.x + 8.0, w: 28.0, ..bar }, 14.0, theme.subtext);
         self.field.draw(p, RectF { x: bar.x + 40.0, w: bar.w - 56.0, ..bar }, tr("Search"), 14.0);
         hits.push(HitRegion { rect: bar, action: Action::Search(SearchAction::Focus), drag: false });
-        let list = RectF { y: area.y + FIELD_H + FIELD_GAP, h: area.h - FIELD_H - FIELD_GAP, ..area };
+        self.draw_modes(p, RectF { y: area.y + FIELD_H + FIELD_GAP, h: MODE_H, ..area }, hits);
+        let list = RectF { y: area.y + FIELD_H + FIELD_GAP + MODE_H + MODE_GAP, h: area.h - FIELD_H - FIELD_GAP - MODE_H - MODE_GAP, ..area };
         if self.shows_recent() && !self.found.is_empty() {
             self.rows = recent_fit(list.h - RECENT_HEAD).0;
             self.draw_recent(p, list, hits);
@@ -395,6 +423,14 @@ impl Panel for SearchPanel {
         let Action::Search(a) = a else { return false };
         match a {
             SearchAction::Focus => self.field.focus(ctx.hwnd),
+            SearchAction::Mode(m) => {
+                if self.mode != *m {
+                    self.mode = *m;
+                    self.selected = 0;
+                    self.web_meant = true;
+                    self.refresh();
+                }
+            }
             SearchAction::Open(i) => self.run(*i, false, ctx),
             SearchAction::Show(i) => self.run(*i, true, ctx),
             SearchAction::Forget(i) => {
@@ -431,6 +467,12 @@ impl Panel for SearchPanel {
     }
 
     fn on_key(&mut self, key: VIRTUAL_KEY, _ctx: &mut Ctx) -> bool {
+        // While the field is being typed into, arrows edit the text; only
+        // when it isn't do they move between results.
+        if self.field.on_key(key) {
+            self.look();
+            return true;
+        }
         let to = if self.shows_recent() { moved_across(self.selected, key, self.rows, self.found.len()) } else { moved(self.selected, key, self.rows, self.found.len()) };
         let Some(to) = to else { return false };
         self.selected = to;
@@ -550,10 +592,11 @@ mod tests {
         let names = ["Holiday plan.docx", "A file with quite a long name that has to be cut somewhere.pdf", "Budget.xlsx", "Photos", "Song.mp3", "Notes.txt", "Invoice.pdf", "Report.docx", "Slides.pptx", "Plan.png"];
         let mut s = opened(&names);
         let mut hits = Vec::new();
-        crate::ui::painter::shot::take("search-recent", 528, 198, |p| s.draw(p, RectF { x: 0.0, y: 0.0, w: 528.0, h: 198.0 }, &mut hits));
+        // The row of search modes takes 28 more DIP than the old layout.
+        crate::ui::painter::shot::take("search-recent", 528, 226, |p| s.draw(p, RectF { x: 0.0, y: 0.0, w: 528.0, h: 226.0 }, &mut hits));
         let has = |a: SearchAction| hits.iter().any(|h| matches!(&h.action, Action::Search(b) if *b == a));
         assert!(has(SearchAction::Open(9)) && has(SearchAction::Forget(9)) && has(SearchAction::ForgetAll));
-        assert!(hits.iter().all(|h| h.rect.y + h.rect.h <= 198.0));
+        assert!(hits.iter().all(|h| h.rect.y + h.rect.h <= 226.0));
     }
 
     #[test]

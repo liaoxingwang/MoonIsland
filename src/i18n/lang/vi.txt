@@ -401,6 +401,7 @@ Magenta	Hồng
 Same as Windows	Giống Windows
 Saved as {}	Đã lưu thành {}
 Saved just now	Vừa lưu xong
+Saved weather	Thời tiết đã lưu
 Saved {} ago	Đã lưu {} trước
 Say Yes when Windows asks	Chọn Có khi Windows hỏi
 Screen	Màn hình
@@ -730,3 +731,6 @@ Recording saved	Đã lưu bản ghi
 Recording started	Recording, click again to stop
 Couldn't record	Không thể ghi
 Calculator	Máy tính
+{} days until {}	Còn {0} ngày đến {1}
+Apps and settings	Ứng dụng và cài đặt
+Web	Web

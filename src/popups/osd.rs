@@ -6,21 +6,27 @@
 //! small Explorer window near the bottom of the screen. It is hidden as it
 //! comes, and only while the notch shows a level itself, so every other use
 //! of that window (aeroplane mode, for one) stays.
+//!
+//! Windows 10 and Windows 11 give that window different class names, and it
+//! can belong to a helper process rather than Explorer, so the watch listens
+//! to every process and the island sweeps the same windows every 100 ms
+//! while its own popup is up. A missed WinEvent is then hidden at once.
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EVENT_OBJECT_SHOW, FindWindowExW, FindWindowW, GetClassNameW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, OBJID_WINDOW, SW_HIDE,
+    EVENT_OBJECT_SHOW, EnumWindows, FindWindowW, GetClassNameW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, OBJID_WINDOW, SW_HIDE,
     ShowWindowAsync, WINEVENT_OUTOFCONTEXT,
 };
-use windows::core::{PCWSTR, w};
+use windows::core::{BOOL, PCWSTR, w};
 
-const CLASS: PCWSTR = w!("XamlExplorerHostIslandWindow");
+/// Win11's popup class, Win10's host, and the CoreWindow some builds use.
+const CLASSES: [PCWSTR; 3] = [w!("XamlExplorerHostIslandWindow"), w!("NativeHWNDHost"), w!("Windows.UI.Core.CoreWindow")];
 /// Windows' popup is smaller than this (DIP). The same class also carries
 /// Alt+Tab and Task View, which are far larger.
 const MAX_W: i32 = 420;
@@ -33,7 +39,7 @@ thread_local! {
     static HOOK: Cell<Option<HWINEVENTHOOK>> = const { Cell::new(None) };
 }
 
-/// Whether a window of that class and size (px) is the popup.
+/// Whether a window of that size (px) is the popup.
 fn is_popup_size(w: i32, h: i32, dpi: u32) -> bool {
     let dip = |v: i32| v * 96 / dpi.max(96) as i32;
     w > 0 && h > 0 && dip(w) <= MAX_W && dip(h) <= MAX_H
@@ -52,11 +58,8 @@ fn shell_process() -> u32 {
 /// Watches for Windows' popup (again after Explorer restarted).
 pub fn watch() {
     stop();
-    let pid = shell_process();
-    if pid == 0 {
-        return;
-    }
-    let hook = unsafe { SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, Some(on_show), pid, 0, WINEVENT_OUTOFCONTEXT) };
+    // 0: every process. The popup isn't always owned by Explorer itself.
+    let hook = unsafe { SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, Some(on_show), 0, 0, WINEVENT_OUTOFCONTEXT) };
     HOOK.set((!hook.is_invalid()).then_some(hook));
 }
 
@@ -71,26 +74,42 @@ pub fn stop() {
 /// The notch shows a level for the next `ms`: Windows' popup goes.
 pub fn keep_away(ms: u64) {
     UNTIL.store(unsafe { GetTickCount64() } + ms, Ordering::Relaxed);
-    let pid = shell_process();
-    let mut at = None;
-    // Explorer has a handful of these; the bound only guards against a loop.
-    for _ in 0..64 {
-        let Ok(h) = (unsafe { FindWindowExW(None, at, CLASS, None) }) else { break };
-        hide_if_popup(h, pid);
-        at = Some(h);
+    sweep();
+}
+
+/// Hides any popup that is up, while our own level is showing. Called every
+/// 100 ms from the island's poll, so even a missed event cannot leave one up.
+pub fn sweep() {
+    if unsafe { GetTickCount64() } >= UNTIL.load(Ordering::Relaxed) {
+        return;
+    }
+    unsafe {
+        let _ = EnumWindows(Some(each), LPARAM(0));
     }
 }
 
-fn hide_if_popup(h: HWND, pid: u32) {
+unsafe extern "system" fn each(hwnd: HWND, _: LPARAM) -> BOOL {
+    hide_if_popup(hwnd);
+    BOOL(1)
+}
+
+fn hide_if_popup(h: HWND) {
     let (mut r, mut owner) = (RECT::default(), 0);
     unsafe {
         GetWindowThreadProcessId(h, Some(&mut owner));
-        if owner != pid || !IsWindowVisible(h).as_bool() || GetWindowRect(h, &mut r).is_err() {
+        if owner != shell_process() || !IsWindowVisible(h).as_bool() || GetWindowRect(h, &mut r).is_err() {
             return;
         }
-        if is_popup_size(r.right - r.left, r.bottom - r.top, GetDpiForWindow(h)) {
-            let _ = ShowWindowAsync(h, SW_HIDE);
+        if !is_popup_size(r.right - r.left, r.bottom - r.top, GetDpiForWindow(h)) {
+            return;
         }
+        let mut buf = [0u16; 64];
+        let n = GetClassNameW(h, &mut buf) as usize;
+        let name = &buf[..n.min(buf.len())];
+        if !CLASSES.iter().any(|c| name == c.as_wide()) {
+            return;
+        }
+        let _ = ShowWindowAsync(h, SW_HIDE);
     }
 }
 
@@ -98,12 +117,7 @@ unsafe extern "system" fn on_show(_hook: HWINEVENTHOOK, _event: u32, hwnd: HWND,
     if object != OBJID_WINDOW.0 || child != 0 || unsafe { GetTickCount64() } >= UNTIL.load(Ordering::Relaxed) {
         return;
     }
-    let mut buf = [0u16; 64];
-    let n = unsafe { GetClassNameW(hwnd, &mut buf) } as usize;
-    // SAFETY: CLASS is a static string literal.
-    if buf[..n.min(buf.len())] == *unsafe { CLASS.as_wide() } {
-        hide_if_popup(hwnd, shell_process());
-    }
+    hide_if_popup(hwnd);
 }
 
 #[cfg(test)]
@@ -117,5 +131,11 @@ mod tests {
         assert!(!is_popup_size(1920, 1080, 120));
         assert!(!is_popup_size(0, 0, 120));
         assert!(is_popup_size(800, 240, 192) && !is_popup_size(800, 300, 192));
+    }
+
+    #[test]
+    fn all_three_windows_versions_have_a_class() {
+        let names: Vec<String> = CLASSES.iter().map(|c| String::from_utf16_lossy(unsafe { c.as_wide() })).collect();
+        assert_eq!(names, ["XamlExplorerHostIslandWindow", "NativeHWNDHost", "Windows.UI.Core.CoreWindow"]);
     }
 }

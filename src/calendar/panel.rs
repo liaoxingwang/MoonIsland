@@ -6,7 +6,7 @@ use windows::Win32::Graphics::DirectWrite::{DWRITE_TEXT_METRICS, IDWriteTextLayo
 use windows::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows::Win32::UI::WindowsAndMessaging::MB_ICONINFORMATION;
 
-use super::dates::{Day, Month, distance, week_start};
+use super::dates::{Day, Month, distance, holiday_on, next_holiday, week_start};
 use super::feeds;
 use super::ics::Event;
 use super::remind::{self, Reminder, Reminders, when_text};
@@ -25,10 +25,14 @@ use crate::ui::painter::{Align, Painter, TextStyle};
 const DAY_W: f32 = 196.0;
 const GAP: f32 = 18.0;
 const HEAD_H: f32 = 26.0;
+/// The line under the month's head: how far the next holiday is.
+const HOLIDAY_H: f32 = 18.0;
 const NAMES_H: f32 = 18.0;
 const BUTTON: f32 = 26.0;
 /// The mark on the closed island for one that was missed.
 const MISSED: Rgba = Rgba(0xFF, 0xC4, 0x4D, 0xFF);
+/// A holiday in the month grid: warm amber, unlike the calendar dots.
+const HOLIDAY: Rgba = Rgba(0xFF, 0x9F, 0x43, 0xFF);
 /// The round mark on today and on the picked day.
 const MARK: f32 = 24.0;
 const WHEEL_NOTCH: i32 = 120;
@@ -148,7 +152,13 @@ impl CalendarPanel {
         p.text(&d.day.to_string(), RectF { y: r.y - 4.0, w: nw, ..r }, &number);
         let side = RectF { x: r.x + nw + 10.0, w: r.w - nw - 10.0, ..r };
         p.text(&d.text("dddd"), RectF { h: 20.0, ..side }, &line(14.5, 600, theme.accent));
-        p.text(&format!("{}  ·  {}", distance(d, today), trf("W{}", &[&d.week()])), RectF { y: r.y + 19.0, h: 17.0, ..side }, &line(12.0, 400, theme.subtext));
+        let holiday = holiday_on(d).map(|(en, zh)| if crate::i18n::current() == crate::i18n::Lang::ZhCn { zh } else { en });
+        let second = match holiday {
+            Some(name) => format!("{}  ·  {}  ·  {}", distance(d, today), trf("W{}", &[&d.week()]), name),
+            None => format!("{}  ·  {}", distance(d, today), trf("W{}", &[&d.week()])),
+        };
+        let tone = if holiday.is_some() { HOLIDAY } else { theme.subtext };
+        p.text(&second, RectF { y: r.y + 19.0, h: 17.0, ..side }, &TextStyle { size: 12.0, weight: if holiday.is_some() { 600 } else { 400 }, color: tone, ..TextStyle::default() });
         p.text(&clock_text().0, RectF { y: r.y + 35.0, h: 19.0, ..side }, &line(13.5, 600, theme.text));
     }
 
@@ -247,6 +257,7 @@ impl CalendarPanel {
             let mark = RectF { x: cell.x + (cw - MARK) / 2.0, y: cell.y + (ch - MARK) / 2.0, w: MARK, h: MARK };
             p.light_as(mark, MARK / 2.0);
             let ours = Month::of(*d) == self.month;
+            let holiday = holiday_on(*d).is_some();
             let color = if *d == today {
                 p.round_rect(mark, MARK / 2.0, theme.accent);
                 on_accent(theme.accent)
@@ -255,12 +266,17 @@ impl CalendarPanel {
                     p.round_rect(mark, MARK / 2.0, Rgba(theme.text.0, theme.text.1, theme.text.2, 0x2E));
                 }
                 let dim = Rgba(theme.subtext.0, theme.subtext.1, theme.subtext.2, theme.subtext.3 / 2);
-                if ours { theme.text } else { dim }
+                if holiday { HOLIDAY } else if ours { theme.text } else { dim }
             };
-            let weight = if *d == today || *d == self.picked { 700 } else { 400 };
+            let weight = if *d == today || *d == self.picked || holiday { 700 } else { 400 };
             let mine = self.reminders.on(*d).iter().any(|r| !r.said).then_some(theme.accent);
-            let dots: Vec<Rgba> = mine.into_iter().chain(feeds::colours_on(*d)).take(MOST_DOTS).collect();
-            let dots: Vec<Rgba> = if *d == today { dots.iter().map(|_| on_accent(theme.accent)).collect() } else { dots };
+            // A holiday gets its own amber dot first, so it is visible even
+            // when the day already has reminders or calendar events.
+            let feast = holiday.then_some(HOLIDAY);
+            let dots: Vec<Rgba> = feast.into_iter().chain(mine).chain(feeds::colours_on(*d)).take(MOST_DOTS).collect();
+            let dots: Vec<Rgba> = if *d == today {
+                dots.iter().enumerate().map(|(k, _)| if k == 0 && holiday { HOLIDAY } else { on_accent(theme.accent) }).collect()
+            } else { dots };
             for (k, c) in dots.iter().enumerate() {
                 let x = cell.x + cw / 2.0 + (k as f32 - (dots.len() as f32 - 1.0) / 2.0) * DOT_GAP;
                 p.circle(x, mark.y + MARK - 3.5, 1.8, *c);
@@ -438,7 +454,13 @@ impl Panel for CalendarPanel {
         self.draw_write(p, write, hits);
         let right = RectF { x: area.x + DAY_W + GAP, w: area.w - DAY_W - GAP, ..area };
         self.draw_head(p, RectF { h: HEAD_H, ..right }, today, hits);
-        self.draw_month(p, RectF { y: right.y + HEAD_H + 2.0, h: right.h - HEAD_H - 2.0, ..right }, today, hits);
+        if let Some((en, zh, days)) = next_holiday(today) {
+            let name = if crate::i18n::current() == crate::i18n::Lang::ZhCn { zh } else { en };
+            let words = trf("{} days until {}", &[&days, &name]);
+            let st = TextStyle { size: 11.0, weight: 400, color: p.theme.subtext, ..TextStyle::default() };
+            p.text(&words, RectF { y: right.y + HEAD_H, h: HOLIDAY_H, ..right }, &st);
+        }
+        self.draw_month(p, RectF { y: right.y + HEAD_H + HOLIDAY_H, h: right.h - HEAD_H - HOLIDAY_H - 2.0, ..right }, today, hits);
     }
 
     fn on_action(&mut self, a: &Action, ctx: &mut Ctx) -> bool {
@@ -463,6 +485,10 @@ impl Panel for CalendarPanel {
             }
             _ => false,
         }
+    }
+
+    fn on_key(&mut self, key: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY, _ctx: &mut Ctx) -> bool {
+        self.field.on_key(key)
     }
 
     fn on_char(&mut self, c: char, _ctx: &mut Ctx) -> bool {

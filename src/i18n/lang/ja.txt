@@ -399,6 +399,7 @@ Magenta	ローズ
 Same as Windows	Windows と同じ
 Saved as {}	{} として保存しました
 Saved just now	たった今保存しました
+Saved weather	保存した天気
 Saved {} ago	{}前に保存しました
 Say Yes when Windows asks	Windows から確認されたら [はい] を選んでください
 Screen	画面
@@ -730,3 +731,6 @@ Recording saved	録画を保存しました
 Recording started	Recording, click again to stop
 Couldn't record	録画できませんでした
 Calculator	電卓
+{} days until {}	{1}まであと{0}日
+Apps and settings	アプリと設定
+Web	ウェブ

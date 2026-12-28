@@ -211,7 +211,10 @@ impl WidgetsPanel {
         p.text(&degrees_unit(w.now, f), temp, &style(38.0, 600, theme.text));
         hits.push(HitRegion { rect: temp, action: Action::Widget(WidgetAction::SwitchUnit), drag: false });
         sky::draw(p, RectF { x: r.x + r.w - 58.0, y: r.y + 18.0, w: 58.0, h: 58.0 }, w.sky, w.is_day);
-        let words = trf("{}, feels like {}", &[&tr(w.words), &degrees(w.feels, f)]);
+        let mut words = trf("{}, feels like {}", &[&tr(w.words), &degrees(w.feels, f)]);
+        if w.cached {
+            words = format!("{words} · {}", tr("Saved weather"));
+        }
         p.text(&words, RectF { y: r.y + 70.0, h: 16.0, ..r }, &style(11.5, 400, theme.text));
         let span = |d: &DayAhead| format!("{} – {}", degrees(d.low, f), degrees(d.high, f));
         if let Some(today) = w.days.first() {
@@ -444,6 +447,10 @@ impl Panel for WidgetsPanel {
         Some(TICK_MS)
     }
 
+    fn on_key(&mut self, key: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY, _ctx: &mut Ctx) -> bool {
+        self.field.on_key(key)
+    }
+
     fn on_char(&mut self, c: char, ctx: &mut Ctx) -> bool {
         if !self.field.active() {
             return false;
@@ -564,7 +571,7 @@ mod tests {
         use super::super::weather::DayAhead;
         let day = |n: u8, sky, high, low| DayAhead { day: crate::calendar::dates::Day { year: 2026, month: 12, day: n }, sky, high, low };
         let days = vec![day(7, Sky::Partly, 9.0, 3.0), day(8, Sky::Clear, 11.0, 2.0), day(9, Sky::Rain, 8.0, 5.0), day(10, Sky::Cloudy, 7.0, 4.0), day(11, Sky::Snow, 1.0, -3.0)];
-        let report = Report { place: "Lisbon".into(), country: "PT".into(), now: 8.0, feels: 6.0, sky: Sky::Partly, words: "Partly cloudy", is_day: true, days };
+        let report = Report { place: "Lisbon".into(), country: "PT".into(), now: 8.0, feels: 6.0, sky: Sky::Partly, words: "Partly cloudy", is_day: true, cached: false, days };
         let drive = |letter, free: &str, value| Drive { letter, free: free.into(), value };
         let mut w = WidgetsPanel { report: Some(report), place: "Lisbon".into(), ..WidgetsPanel::new() };
         w.drives = vec![drive('C', "182 GB", 0.62), drive('D', "640 GB", 0.34)];

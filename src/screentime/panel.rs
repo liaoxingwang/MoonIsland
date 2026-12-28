@@ -31,6 +31,8 @@ const BAR_W: f32 = 18.0;
 const MOST: usize = 30;
 /// Shown again this often while open.
 const TICK_MS: u32 = 5000;
+/// The log is copied at most this often; drawing uses the last copy.
+const LOG_EVERY_MS: u64 = 2000;
 const DANGER: Rgba = Rgba(0xFF, 0x6B, 0x62, 0xFF);
 
 const GLYPH_APP: char = '\u{E7AC}';
@@ -62,6 +64,8 @@ pub struct TimePanel {
     log: Log,
     shown: Shown,
     icons: HashMap<String, Option<ID2D1Bitmap1>>,
+    /// When the log was last copied in, so drawing never clones it per frame.
+    log_at: u64,
     scroll: f32,
     clear_armed: Option<u64>,
 }
@@ -77,7 +81,7 @@ impl TimePanel {
     }
 
     fn bare() -> Self {
-        TimePanel { counter: None, log: Log::default(), shown: Shown::Today, icons: HashMap::new(), scroll: 0.0, clear_armed: None }
+        TimePanel { counter: None, log: Log::default(), shown: Shown::Today, icons: HashMap::new(), log_at: 0, scroll: 0.0, clear_armed: None }
     }
 
     /// The days looked at.
@@ -89,9 +93,22 @@ impl TimePanel {
         }
     }
 
+    /// Copies the log at most every `LOG_EVERY_MS`. The slide animation
+    /// redraws every 16 ms; cloning the whole log on each of those frames
+    /// is what made this tab slow to switch to.
+    fn refresh_log(&mut self) {
+        let now = tick_ms();
+        if self.log_at != 0 && now.saturating_sub(self.log_at) < LOG_EVERY_MS {
+            return;
+        }
+        self.log_at = now;
+        if let Some(c) = &self.counter {
+            self.log = c.log();
+        }
+    }
+
     fn read(&mut self, ctx: &Ctx) {
-        let Some(c) = &self.counter else { return };
-        self.log = c.log();
+        self.refresh_log();
         for Used { name, .. } in self.log.apps(week(Day::today().number())).iter().take(MOST) {
             if !self.icons.contains_key(name) {
                 let icon = self.log.exe(name).and_then(|exe| exe_icon(ctx.dev, exe).ok());
@@ -222,10 +239,8 @@ impl Panel for TimePanel {
     }
 
     fn draw(&mut self, p: &mut Painter, area: RectF, hits: &mut Vec<HitRegion>) {
+        self.refresh_log();
         let today = Day::today().number();
-        if let Some(c) = &self.counter {
-            self.log = c.log();
-        }
         self.clear_armed = self.clear_armed.filter(|t| clear_confirmed(Some(*t), tick_ms()));
         let left = RectF { w: LEFT_W, ..area };
         self.draw_head(p, left, today, hits);

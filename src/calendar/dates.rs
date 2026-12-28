@@ -127,6 +127,39 @@ pub fn distance(d: Day, today: Day) -> String {
     }
 }
 
+/// A well-known day of the year, with its English and Chinese names.
+const HOLIDAYS: &[(u8, u8, &str, &str)] = &[
+    (1, 1, "New Year's Day", "元旦"),
+    (2, 14, "Valentine's Day", "情人节"),
+    (3, 8, "Women's Day", "妇女节"),
+    (5, 1, "Labour Day", "劳动节"),
+    (6, 1, "Children's Day", "儿童节"),
+    (9, 10, "Teachers' Day", "教师节"),
+    (10, 1, "National Day", "国庆节"),
+    (12, 25, "Christmas Day", "圣诞节"),
+];
+
+/// The holiday on this date, if it is one (English and Chinese names).
+pub fn holiday_on(d: Day) -> Option<(&'static str, &'static str)> {
+    HOLIDAYS.iter().find(|&&(m, day, _, _)| m == d.month && day == d.day).map(|&(_, _, en, zh)| (en, zh))
+}
+
+/// The next one of those days, and how many days away it is. A holiday that
+/// is today counts as 0; one that has passed comes back next year.
+pub fn next_holiday(today: Day) -> Option<(&'static str, &'static str, i64)> {
+    let now = today.number();
+    let mut best: Option<(i64, &'static str, &'static str)> = None;
+    for &(month, day, en, zh) in HOLIDAYS {
+        for year in [today.year, today.year + 1] {
+            let n = Day { year, month, day }.number() - now;
+            if n >= 0 && best.is_none_or(|(b, _, _)| n < b) {
+                best = Some((n, en, zh));
+            }
+        }
+    }
+    best.map(|(days, en, zh)| (en, zh, days))
+}
+
 /// The user's first day of the week: 0 = Monday .. 6 = Sunday.
 pub fn week_start() -> u8 {
     let mut buf = [0u16; 4];
@@ -189,6 +222,32 @@ mod tests {
         assert_eq!(Month { year: 2026, month: 1 }.moved(-1), Month { year: 2025, month: 12 });
         let last = Month { year: 2500, month: 12 };
         assert_eq!(last.moved(1), last);
+    }
+
+    #[test]
+    fn the_next_holiday_is_the_closest_one_ahead() {
+        assert_eq!(next_holiday(d(2026, 12, 20)), Some(("Christmas Day", "圣诞节", 5)));
+        assert_eq!(next_holiday(d(2026, 12, 25)), Some(("Christmas Day", "圣诞节", 0)));
+        assert_eq!(next_holiday(d(2026, 12, 26)), Some(("New Year's Day", "元旦", 6)));
+        assert_eq!(next_holiday(d(2026, 1, 2)), Some(("Valentine's Day", "情人节", 43)));
+    }
+
+    #[test]
+    fn holidays_are_marked_on_their_fixed_dates() {
+        assert_eq!(holiday_on(d(2026, 12, 25)), Some(("Christmas Day", "圣诞节")));
+        assert_eq!(holiday_on(d(2026, 1, 1)), Some(("New Year's Day", "元旦")));
+        assert_eq!(holiday_on(d(2030, 10, 1)), Some(("National Day", "国庆节")));
+        assert_eq!(holiday_on(d(2026, 12, 24)), None);
+        assert_eq!(holiday_on(d(2026, 2, 29)), None);
+        // Every holiday is reachable as the next one from the day before.
+        for year in [2024, 2026, 2031] {
+            for &(month, day, en, zh) in HOLIDAYS {
+                let on = Day { year, month, day };
+                assert_eq!(holiday_on(on), Some((en, zh)));
+                let before = Day::from_number(on.number() - 1);
+                assert_eq!(next_holiday(before).map(|(_, _, n)| n), Some(1));
+            }
+        }
     }
 
     #[test]

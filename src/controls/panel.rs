@@ -936,6 +936,18 @@ fn screen_name(s: crate::controls::display::Screen) -> String {
 /// rest (#36: its slider ran into its bottom edge).
 /// Where a page's six tiles go in `r`: three across, two down, centred top
 /// to bottom, each a button with its label under it.
+/// The volume/brightness column, the quick tiles, and the full-width strip
+/// under both. The settings gear belongs at the far right of the island,
+/// not at the end of the left column where it looked centred (#101).
+fn control_columns(area: RectF) -> (RectF, RectF, RectF) {
+    let left_w = (area.w * 0.42).floor();
+    let body_h = (area.h - FOOT_H - GAP).max(0.0);
+    let left = RectF { w: left_w, h: body_h, ..area };
+    let right = RectF { x: area.x + left_w + GAP + 4.0, w: area.w - left_w - GAP - 4.0, h: body_h, ..area };
+    let footer = RectF { y: area.y + area.h - FOOT_H, h: FOOT_H, ..area };
+    (left, right, footer)
+}
+
 fn tile_cells(r: RectF) -> Vec<RectF> {
     let gw = r.w - DOTS_W;
     let w = (gw - 2.0 * GAP) / 3.0;
@@ -1053,9 +1065,7 @@ impl Panel for ControlsPanel {
         if let Some(kind) = self.detail {
             return self.draw_detail(p, area, kind, &st, hits);
         }
-        let left_w = (area.w * 0.42).floor();
-        let left = RectF { w: left_w, h: area.h - FOOT_H - GAP, ..area };
-        let right = RectF { x: area.x + left_w + GAP + 4.0, w: area.w - left_w - GAP - 4.0, ..area };
+        let (left, right, footer) = control_columns(area);
         if self.apps_open {
             self.draw_apps(p, left, &st, hits);
         } else if self.outputs_open {
@@ -1065,7 +1075,7 @@ impl Panel for ControlsPanel {
             self.draw_volume(p, volume, &st, hits);
             self.draw_brightness(p, brightness, &st, hits);
         }
-        self.draw_footer(p, RectF { y: area.y + area.h - FOOT_H, h: FOOT_H, ..RectF { w: left_w, ..area } }, &st, hits);
+        self.draw_footer(p, footer, &st, hits);
         self.draw_tiles(p, right, &st, hits);
     }
 
@@ -1455,6 +1465,20 @@ mod tests {
         crate::ui::painter::shot::take("controls-two-screens", 528, 202, |p| c.draw(p, area, &mut hits));
         assert!(switch(&hits));
         assert_eq!(screen_name(Screen::External(1)), "Screen 2");
+    }
+
+    #[test]
+    fn the_settings_gear_sits_in_the_full_width_footer_not_the_left_column() {
+        for w in [360.0, 528.0, 760.0] {
+            let area = super::RectF { x: 0.0, y: 0.0, w, h: 202.0 };
+            let (left, right, footer) = super::control_columns(area);
+            assert_eq!(footer.w, area.w, "the strip spans the whole island");
+            assert_eq!(footer.y, area.y + area.h - super::FOOT_H);
+            let gear = super::RectF { x: footer.x + footer.w - 26.0, w: 26.0, ..footer };
+            assert!(gear.x > right.x, "the gear is past the tiles' column start");
+            assert!((gear.x + gear.w - (area.x + area.w)).abs() < 0.01, "at the far right");
+            assert!(left.y + left.h <= footer.y && right.y + right.h <= footer.y, "nothing overlaps the strip");
+        }
     }
 
     #[test]

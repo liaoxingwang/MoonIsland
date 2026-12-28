@@ -450,6 +450,10 @@ impl Panel for TaskPanel {
         }
     }
 
+    fn on_key(&mut self, key: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY, _ctx: &mut Ctx) -> bool {
+        self.find.on_key(key)
+    }
+
     fn on_char(&mut self, c: char, _ctx: &mut Ctx) -> bool {
         if !self.find.active() {
             return false;

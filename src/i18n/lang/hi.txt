@@ -399,6 +399,7 @@ Magenta	गुलाबी
 Same as Windows	Windows के समान
 Saved as {}	{} के रूप में सहेजा गया
 Saved just now	अभी सहेजा गया
+Saved weather	सहेजा गया मौसम
 Saved {} ago	{} पहले सहेजा गया
 Say Yes when Windows asks	Windows पूछे तो हाँ चुनें
 Screen	स्क्रीन
@@ -730,3 +731,6 @@ Recording saved	रिकॉर्डिंग सहेजी गई
 Recording started	Recording, click again to stop
 Couldn't record	रिकॉर्ड नहीं हो सका
 Calculator	कैलकुलेटर
+{} days until {}	{1} तक {0} दिन
+Apps and settings	ऐप और सेटिंग्स
+Web	वेब

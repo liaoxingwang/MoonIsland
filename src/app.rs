@@ -196,6 +196,9 @@ pub struct App {
     /// The wheel over the tabs (or sideways) going from tab to tab.
     tab_wheel: TabWheel,
     tab_slide: TabSlide,
+    /// The tab whose `on_open` waits for the slide to finish, so that its
+    /// loading never lands in the middle of the 16 ms animation frames.
+    pending_open: Option<PanelId>,
     /// A finger on the open island, from touch-down to lift.
     touch: Option<TouchDrag>,
     /// The next saved screenshot should be pinned to the desktop.
@@ -408,6 +411,12 @@ fn tab_on_open(popup: Option<&PopupKind>, ids: &[PanelId], active: usize) -> usi
     }
 }
 
+/// Which tab's `on_open` may run now. It waits for the slide to end, is
+/// dropped if another tab took its place, and never runs while collapsed.
+fn due_open(pending: Option<PanelId>, active: PanelId, sliding: bool, expanded: bool) -> Option<PanelId> {
+    pending.filter(|&id| id == active && !sliding && expanded)
+}
+
 /// The app a click on `popup` opens: a notification's, when known.
 fn app_of_popup(popup: Option<&PopupKind>) -> Option<&str> {
     match popup {
@@ -504,6 +513,7 @@ impl App {
             press: None,
             tab_wheel: TabWheel::default(),
             tab_slide: TabSlide::default(),
+            pending_open: None,
             touch: None,
             pin_next_shot: false,
             pressed_in: false,
@@ -1193,7 +1203,14 @@ impl App {
     fn update_tick(&self) {
         let want = if self.size == SizeClass::Expanded {
             let panel = self.panels[self.active].tick_ms();
-            if self.tab_slide.running() { Some(panel.unwrap_or(16).min(16)) } else { panel }
+            if self.tab_slide.running() {
+                Some(panel.unwrap_or(16).min(16))
+            } else if self.pending_open.is_some() {
+                // One more frame to run the waiting `on_open` on.
+                Some(1)
+            } else {
+                panel
+            }
         } else {
             None
         };
@@ -1271,6 +1288,7 @@ impl App {
             log::debug(&format!("expand failed: {e}"));
             return;
         }
+        self.pending_open = None;
         self.with_active(|p, ctx| p.on_open(ctx));
         self.redraw();
         self.look_at_wallpaper(false);
@@ -1295,6 +1313,7 @@ impl App {
             let _ = KillTimer(Some(self.hwnd()), TIMER_TICK);
         }
         let _ = self.visual.fade_content(0.0, FADE_OUT_MS, 0);
+        self.pending_open = None;
         self.with_active(|p, ctx| p.on_close(ctx));
         if let Err(e) = self.place(self.rest_size(), true) {
             log::debug(&format!("collapse failed: {e}"));
@@ -1359,8 +1378,26 @@ impl App {
             self.tab_slide.start(self.active, idx, Self::now_ms());
         }
         self.active = idx;
+        // Loading a tab (icons, files, logs) can take far longer than one
+        // animation frame. Do it once the marker has settled instead.
+        self.pending_open = Some(id);
+        self.redraw();
+    }
+
+    /// The tab to open now, if the slide is over and one is waiting. A quick
+    /// second switch drops the older tab's load altogether.
+    fn open_after_slide(&self) -> Option<PanelId> {
+        due_open(self.pending_open, self.panels[self.active].id(), self.tab_slide.running(), self.size == SizeClass::Expanded)
+    }
+
+    fn run_pending_open(&mut self) -> bool {
+        if self.open_after_slide().is_none() {
+            return false;
+        }
+        self.pending_open = None;
         self.with_active(|p, ctx| p.on_open(ctx));
         self.redraw();
+        true
     }
 
     /// Moves the pressed tab to the place under the pointer.
@@ -1768,6 +1805,9 @@ impl App {
     /// Cursor poll: hover dwell opens the island; follows the cursor across
     /// monitors while closed; collapses if the cursor left without a leave event.
     fn on_poll(&mut self) {
+        // Windows may show its own volume/brightness popup after ours; sweep
+        // it away while our level is up even if the WinEvent was missed.
+        popup::osd::sweep();
         let mut pt = POINT::default();
         if unsafe { GetCursorPos(&mut pt) }.is_err() {
             return;
@@ -2437,7 +2477,11 @@ impl App {
             }
             WM_TIMER if wparam.0 == TIMER_TICK => {
                 if self.size == SizeClass::Expanded {
-                    self.redraw();
+                    // A tab's loading waits until the slide is over, so the
+                    // animation keeps its 16 ms frames.
+                    if !self.run_pending_open() {
+                        self.redraw();
+                    }
                 }
                 Some(LRESULT(0))
             }
@@ -2720,6 +2764,18 @@ mod tests {
         assert_eq!(slim_glow(Some(song), true), Some(Rgba(0xE0, 0xE0, 0xE0, 0xCC)));
         assert_eq!(slim_glow(Some(song), false), None, "off: the line keeps the island's own colour");
         assert_eq!(slim_glow(None, true), None, "nothing playing");
+    }
+
+    #[test]
+    fn a_tabs_loading_waits_for_the_slide_and_only_for_that_tab() {
+        assert_eq!(due_open(None, PanelId::Music, false, true), None);
+        // No loading during the 16 ms animation frames.
+        assert_eq!(due_open(Some(PanelId::Tools), PanelId::Tools, true, true), None);
+        assert_eq!(due_open(Some(PanelId::Tools), PanelId::Tools, false, true), Some(PanelId::Tools));
+        // A second switch drops the older tab's work.
+        assert_eq!(due_open(Some(PanelId::Tools), PanelId::Search, false, true), None);
+        // Collapsing kills the timer; nothing is loaded while closed.
+        assert_eq!(due_open(Some(PanelId::Tools), PanelId::Tools, false, false), None);
     }
 
     fn notice(aumid: &str) -> PopupKind {

@@ -21,6 +21,42 @@ pub struct AppItem {
     pub id: String,
 }
 
+/// What a search looks for. The tabs let people say which one they want.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    /// Everything, as before.
+    #[default]
+    All,
+    /// Files and folders only.
+    Files,
+    /// Apps and Windows settings pages only.
+    Apps,
+    /// Just the web search row.
+    Web,
+}
+
+pub const MODES: [Mode; 4] = [Mode::All, Mode::Files, Mode::Apps, Mode::Web];
+
+impl Mode {
+    pub fn key(self) -> &'static str {
+        match self {
+            Mode::All => k!("All"),
+            Mode::Files => k!("Files"),
+            Mode::Apps => k!("Apps and settings"),
+            Mode::Web => k!("Web"),
+        }
+    }
+
+    fn keeps(self, t: &Target) -> bool {
+        match self {
+            Mode::All => true,
+            Mode::Files => matches!(t, Target::File(_)),
+            Mode::Apps => matches!(t, Target::App(_) | Target::Page(_)),
+            Mode::Web => matches!(t, Target::Web(_)),
+        }
+    }
+}
+
 /// What a result opens.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target {
@@ -240,6 +276,16 @@ fn local_page(lang: Lang, query: &str) -> Option<&'static str> {
 /// match, the newest first.
 pub fn rank(apps: &[AppItem], files: &[String], query: &str) -> Vec<Found> {
     rank_in(apps, files, query, crate::i18n::current())
+}
+
+/// The results for the chosen search tab.
+pub fn rank_mode(apps: &[AppItem], files: &[String], query: &str, mode: Mode) -> Vec<Found> {
+    let all = rank(apps, files, query);
+    match mode {
+        Mode::All => all,
+        // A mode keeps its own kind; the calculator answer stays everywhere.
+        m => all.into_iter().filter(|f| m.keeps(&f.target) || matches!(f.target, Target::Answer(_))).collect(),
+    }
 }
 
 fn rank_in(apps: &[AppItem], files: &[String], query: &str, lang: Lang) -> Vec<Found> {

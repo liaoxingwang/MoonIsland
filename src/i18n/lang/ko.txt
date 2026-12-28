@@ -399,6 +399,7 @@ Magenta	로즈
 Same as Windows	Windows와 동일
 Saved as {}	{}(으)로 저장됨
 Saved just now	방금 저장됨
+Saved weather	저장된 날씨
 Saved {} ago	{} 전에 저장됨
 Say Yes when Windows asks	Windows에서 물으면 예를 선택하세요
 Screen	화면
@@ -730,3 +731,6 @@ Recording saved	녹화 저장됨
 Recording started	Recording, click again to stop
 Couldn't record	녹화할 수 없음
 Calculator	계산기
+{} days until {}	{1}까지 {0}일
+Apps and settings	앱 및 설정
+Web	웹

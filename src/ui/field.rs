@@ -1,7 +1,11 @@
 //! A one-line text field in the island: what is typed, and the keyboard,
 //! which it takes when clicked and hands back when done.
+//!
+//! The caret can go anywhere in the text, so an earlier letter can be fixed
+//! without deleting everything after it.
 
 use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_DELETE, VK_END, VK_HOME, VK_LEFT, VK_RIGHT, VK_SHIFT};
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
 
 use crate::layout::RectF;
@@ -10,7 +14,14 @@ use crate::ui::painter::{Painter, TextStyle};
 pub const MAX_TEXT: usize = 64;
 /// What Windows types for Ctrl+A.
 const CTRL_A: char = '\u{1}';
+/// What Windows types for Ctrl+Backspace and Ctrl+Z.
+const CTRL_BACKSPACE: char = '\u{7f}';
+const CTRL_Z: char = '\u{1a}';
 const CARET_H: f32 = 14.0;
+/// A key is held when its high bit is set.
+fn held(k: VIRTUAL_KEY) -> bool {
+    unsafe { GetKeyState(k.0 as i32) as u16 & 0x8000 != 0 }
+}
 
 /// The keyboard while something in the island is typed into.
 #[derive(Default)]
@@ -65,7 +76,6 @@ impl Keyboard {
             }
         }
     }
-
 }
 
 #[derive(Default)]
@@ -74,13 +84,19 @@ pub struct Field {
     keys: Keyboard,
     /// Ctrl+A chose all of it: the next key replaces it (#39).
     selected: bool,
+    /// Where the next character goes (a byte offset into `text`).
+    caret: usize,
+    /// Where a Shift+arrow selection began.
+    anchor: Option<usize>,
+    /// The text before the last change, for Ctrl+Z.
+    undo: Option<(String, usize)>,
 }
 
 impl Field {
     /// Being typed into, for a picture: without a window.
     #[cfg(test)]
     pub fn typed(text: &str) -> Field {
-        Field { text: text.into(), keys: Keyboard { active: true, ..Keyboard::default() }, selected: false }
+        Field { text: text.into(), keys: Keyboard { active: true, ..Keyboard::default() }, caret: text.len(), ..Field::default() }
     }
 
     pub fn active(&self) -> bool {
@@ -103,18 +119,126 @@ impl Field {
         self.keys.release();
     }
 
-    pub fn type_char(&mut self, c: char) {
-        if c == CTRL_A {
-            self.selected = !self.text.is_empty();
+    /// Where the caret is, kept on a whole character even when the caller
+    /// changed `text` directly.
+    fn clamp(&mut self) {
+        self.caret = whole(&self.text, self.caret.min(self.text.len()));
+        self.anchor = self.anchor.map(|a| whole(&self.text, a.min(self.text.len())));
+    }
+
+    /// The chosen part, if any.
+    fn choice(&self) -> Option<(usize, usize)> {
+        if self.selected {
+            return Some((0, self.text.len()));
+        }
+        self.anchor.map(|a| (a.min(self.caret), a.max(self.caret))).filter(|(a, b)| a != b)
+    }
+
+    fn remember(&mut self) {
+        self.undo = Some((self.text.clone(), self.caret));
+    }
+
+    /// Puts the caret at `at` (on a whole character), optionally selecting.
+    fn go_to(&mut self, at: usize, select: bool) {
+        self.caret = whole(&self.text, at.min(self.text.len()));
+        self.selected = false;
+        self.anchor = select.then_some(self.anchor.unwrap_or(self.caret));
+        if !select {
+            self.anchor = None;
+        }
+    }
+
+    fn left(&mut self, word: bool) {
+        self.go_to(if word { word_start(&self.text, self.caret) } else { before(&self.text, self.caret) }, held(VK_SHIFT));
+    }
+
+    fn right(&mut self, word: bool) {
+        self.go_to(if word { word_end(&self.text, self.caret) } else { after(&self.text, self.caret) }, held(VK_SHIFT));
+    }
+
+    fn replace(&mut self, from: usize, to: usize, with: &str) {
+        if from == to && with.is_empty() {
             return;
         }
-        let was = std::mem::take(&mut self.selected);
-        self.text = match c {
-            // Backspace or a typed key takes the chosen text away.
-            '\u{8}' if was => String::new(),
-            c if was && !c.is_control() => edited("", c),
-            c => edited(&self.text, c),
-        };
+        self.remember();
+        self.text.replace_range(from..to, with);
+        self.caret = from + with.len();
+        self.anchor = None;
+        self.selected = false;
+        self.clamp();
+    }
+
+    pub fn type_char(&mut self, c: char) {
+        self.clamp();
+        if c == CTRL_A {
+            self.selected = !self.text.is_empty();
+            self.caret = self.text.len();
+            self.anchor = Some(0);
+            return;
+        }
+        if c == CTRL_Z {
+            if let Some((text, caret)) = self.undo.take() {
+                self.text = text;
+                self.caret = caret;
+                self.anchor = None;
+                self.selected = false;
+                self.clamp();
+            }
+            return;
+        }
+        if let Some((a, b)) = self.choice() {
+            if c == '\u{8}' || c == CTRL_BACKSPACE || c.is_control() {
+                self.replace(a, b, "");
+            } else {
+                let mut buf = [0u8; 4];
+                self.replace(a, b, c.encode_utf8(&mut buf));
+            }
+            return;
+        }
+        match c {
+            '\u{8}' => {
+                let from = if held(VK_CONTROL) { word_start(&self.text, self.caret) } else { before(&self.text, self.caret) };
+                self.replace(from, self.caret, "");
+            }
+            '\u{1b}' => {
+                self.remember();
+                self.text.clear();
+                self.caret = 0;
+                self.anchor = None;
+                self.selected = false;
+            }
+            c if c.is_control() => {}
+            _c if self.text.chars().count() >= MAX_TEXT => {}
+            c => {
+                let mut buf = [0u8; 4];
+                self.replace(self.caret, self.caret, c.encode_utf8(&mut buf));
+            }
+        }
+    }
+
+    /// A key that moves the caret or deletes forward. `true`: the field used it.
+    pub fn on_key(&mut self, key: VIRTUAL_KEY) -> bool {
+        if !self.active() {
+            return false;
+        }
+        self.clamp();
+        let word = held(VK_CONTROL);
+        match key {
+            VK_LEFT => self.left(word),
+            VK_RIGHT => self.right(word),
+            VK_HOME => self.go_to(0, held(VK_SHIFT)),
+            VK_END => self.go_to(self.text.len(), held(VK_SHIFT)),
+            VK_DELETE => {
+                if let Some((a, b)) = self.choice() {
+                    self.replace(a, b, "");
+                } else {
+                    let to = if word { word_end(&self.text, self.caret) } else { after(&self.text, self.caret) };
+                    self.replace(self.caret, to, "");
+                }
+            }
+            _ => return false,
+        }
+        true
     }
 
     /// Whether Ctrl+A chose all of the text.
@@ -128,13 +252,16 @@ impl Field {
         let (text, color) = if hinting { (hint, p.theme.subtext) } else { (self.text.as_str(), p.theme.text) };
         let st = TextStyle { size, color, ..TextStyle::default() };
         let tw = p.text_width(text, &st).ceil();
-        // Too long while typing: its end shows, where the typing is.
-        let over = if self.active() { (tw + 3.0 - r.w).max(0.0) } else { 0.0 };
-        if self.active() && self.all_selected() {
-            // Chosen with Ctrl+A: marked behind, as Windows' fields do.
-            let a = p.theme.accent;
-            let mark = RectF { x: r.x - 2.0, y: r.y + (r.h - CARET_H - 4.0) / 2.0, w: (tw + 4.0).min(r.w + 2.0), h: CARET_H + 4.0 };
-            p.round_rect(mark, 3.0, crate::config::Rgba(a.0, a.1, a.2, 0x70));
+        // Too long while typing: the caret stays in view.
+        let caret_w = p.text_width(&self.text[..self.caret.min(self.text.len())], &st).ceil();
+        let over = if self.active() { (caret_w + 3.0 - r.w).max(0.0) } else { 0.0 };
+        if self.active() {
+            if let Some((a, b)) = self.choice() {
+                let x = p.text_width(&self.text[..a], &st).ceil();
+                let w = p.text_width(&self.text[a..b], &st).ceil();
+                let c = p.theme.accent;
+                p.round_rect(RectF { x: r.x + x - over, y: r.y + (r.h - CARET_H - 4.0) / 2.0, w, h: CARET_H + 4.0 }, 3.0, crate::config::Rgba(c.0, c.1, c.2, 0x70));
+            }
         }
         if over > 0.0 {
             p.push_clip(r);
@@ -145,7 +272,7 @@ impl Field {
         }
         if self.active() {
             // A drawn caret, centred in the box (a typed "|" sits low).
-            let x = caret_x(r.x, r.w, tw);
+            let x = (r.x + caret_w - over + 1.0).clamp(r.x, r.x + r.w - 2.0);
             let caret = RectF { x, y: r.y + (r.h - CARET_H) / 2.0, w: 1.5, h: CARET_H };
             let c = p.theme.text;
             p.round_rect(caret, 0.75, c);
@@ -153,24 +280,44 @@ impl Field {
     }
 }
 
-/// `text` after typing `c` (Backspace deletes, Esc clears; other control
-/// characters are ignored). At most `MAX_TEXT` characters.
-fn edited(text: &str, c: char) -> String {
-    match c {
-        '\u{8}' => {
-            let mut s = text.to_string();
-            s.pop();
-            s
-        }
-        '\u{1b}' => String::new(),
-        c if c.is_control() || text.chars().count() >= MAX_TEXT => text.to_string(),
-        c => format!("{text}{c}"),
+/// Moves `at` back to the start of a whole character.
+fn whole(text: &str, at: usize) -> usize {
+    let mut at = at.min(text.len());
+    while at > 0 && !text.is_char_boundary(at) {
+        at -= 1;
     }
+    at
 }
-
-/// Where the caret goes: just after the typed text, never past the field's end.
-fn caret_x(field_x: f32, field_w: f32, text_w: f32) -> f32 {
-    field_x + text_w.min(field_w - 2.0) + 1.0
+fn before(text: &str, at: usize) -> usize {
+    text[..at].char_indices().next_back().map_or(0, |(i, _)| i)
+}
+fn after(text: &str, at: usize) -> usize {
+    text[at..].char_indices().nth(1).map_or(text.len(), |(i, _)| at + i)
+}
+fn is_word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+fn word_start(text: &str, at: usize) -> usize {
+    let chars: Vec<(usize, char)> = text[..at].char_indices().collect();
+    let mut i = chars.len();
+    while i > 0 && !is_word(chars[i - 1].1) {
+        i -= 1;
+    }
+    while i > 0 && is_word(chars[i - 1].1) {
+        i -= 1;
+    }
+    if i == 0 { 0 } else { chars[i].0 }
+}
+fn word_end(text: &str, at: usize) -> usize {
+    let chars: Vec<(usize, char)> = text[at..].char_indices().collect();
+    let mut i = 0;
+    while i < chars.len() && !is_word(chars[i].1) {
+        i += 1;
+    }
+    while i < chars.len() && is_word(chars[i].1) {
+        i += 1;
+    }
+    if i >= chars.len() { text.len() } else { at + chars[i].0 }
 }
 
 #[cfg(test)]
@@ -178,37 +325,74 @@ mod tests {
     use super::*;
 
     #[test]
-    fn caret_sits_after_the_text_and_never_past_the_field() {
-        assert_eq!(caret_x(100.0, 80.0, 0.0), 101.0);
-        assert_eq!(caret_x(100.0, 80.0, 30.0), 131.0);
-        assert_eq!(caret_x(100.0, 80.0, 500.0), 179.0);
+    fn typing_edits_at_the_caret_instead_of_only_at_the_end() {
+        let mut f = Field::typed("hello");
+        f.go_to(2, false);
+        f.type_char('X');
+        assert_eq!(f.text, "heXllo");
+        f.type_char('\u{8}');
+        assert_eq!(f.text, "hello");
+        f.go_to(0, false);
+        f.type_char('A');
+        assert_eq!(f.text, "Ahello");
     }
 
     #[test]
-    fn typing_edits_the_text() {
-        assert_eq!(edited("ab", 'c'), "abc");
-        assert_eq!(edited("abc", '\u{8}'), "ab");
-        assert_eq!(edited("", '\u{8}'), "");
-        assert_eq!(edited("abc", '\u{1b}'), "");
-        assert_eq!(edited("ab", '\r'), "ab");
-        assert_eq!(edited("ab", 'é'), "abé");
-        let long = "x".repeat(MAX_TEXT);
-        assert_eq!(edited(&long, 'y'), long);
+    fn arrows_home_end_and_delete_move_or_take_from_there() {
+        let mut f = Field::typed("abc def");
+        f.on_key(VK_HOME);
+        f.type_char('X');
+        assert_eq!(f.text, "Xabc def");
+        f.on_key(VK_END);
+        f.type_char('!');
+        assert_eq!(f.text, "Xabc def!");
+        f.on_key(VK_HOME);
+        f.on_key(VK_DELETE);
+        assert_eq!(f.text, "abc def!");
+        f.on_key(VK_END);
+        f.on_key(VK_LEFT);
+        f.type_char('z');
+        assert_eq!(f.text, "abc defz!");
     }
 
     #[test]
-    fn ctrl_a_selects_everything_and_the_next_key_replaces_it() {
+    fn ctrl_a_replaces_and_ctrl_z_undoes() {
         let mut f = Field::typed("chrome");
         f.type_char(CTRL_A);
-        assert!(f.all_selected() && f.text == "chrome");
+        assert!(f.all_selected());
         f.type_char('x');
-        assert!(!f.all_selected());
         assert_eq!(f.text, "x");
-        f.type_char(CTRL_A);
-        f.type_char('\u{8}');
-        assert_eq!(f.text, "", "Backspace clears what is selected");
-        // Nothing to select in an empty field.
-        f.type_char(CTRL_A);
-        assert!(!f.all_selected());
+        f.type_char(CTRL_Z);
+        assert_eq!(f.text, "chrome");
+    }
+
+    #[test]
+    fn ctrl_left_and_word_delete() {
+        let mut f = Field::typed("one two three");
+        f.on_key(VK_END);
+        f.left(true);
+        f.type_char('X');
+        assert_eq!(f.text, "one two Xthree");
+        f.on_key(VK_HOME);
+        // Ctrl+Right from the start lands after the first word.
+        f.right(true);
+        f.type_char('Y');
+        assert_eq!(f.text, "oneY two Xthree");
+    }
+
+    #[test]
+    fn caret_stays_on_whole_characters_with_utf8() {
+        let mut f = Field::typed("aé中");
+        f.on_key(VK_LEFT);
+        f.type_char('!');
+        assert_eq!(f.text, "aé!中");
+    }
+
+    #[test]
+    fn an_externally_changed_text_never_leaves_the_caret_outside() {
+        let mut f = Field::typed("long text");
+        f.text.clear();
+        f.type_char('q');
+        assert_eq!(f.text, "q");
     }
 }

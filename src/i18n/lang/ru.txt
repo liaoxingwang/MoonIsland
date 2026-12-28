@@ -399,6 +399,7 @@ Magenta	Роза
 Same as Windows	Как в Windows
 Saved as {}	Сохранено как {}
 Saved just now	Сохранено только что
+Saved weather	Сохранённая погода
 Saved {} ago	Сохранено {} назад
 Say Yes when Windows asks	Нажмите «Да», когда Windows спросит
 Screen	Экран
@@ -730,3 +731,6 @@ Recording saved	Запись сохранена
 Recording started	Recording, click again to stop
 Couldn't record	Не удалось записать
 Calculator	Калькулятор
+{} days until {}	До {1} {0} дн.
+Apps and settings	Приложения и параметры
+Web	Веб

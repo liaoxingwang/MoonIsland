@@ -399,6 +399,7 @@ Magenta	Rosé
 Same as Windows	Wie Windows
 Saved as {}	Gespeichert als {}
 Saved just now	Gerade gespeichert
+Saved weather	Gespeichertes Wetter
 Saved {} ago	Vor {} gespeichert
 Say Yes when Windows asks	Bestätigen Sie mit „Ja“, wenn Windows fragt
 Screen	Bildschirm
@@ -730,3 +731,6 @@ Recording saved	Aufnahme gespeichert
 Recording started	Recording, click again to stop
 Couldn't record	Aufnahme nicht möglich
 Calculator	Rechner
+{} days until {}	{0} Tage bis {1}
+Apps and settings	Apps und Einstellungen
+Web	Web

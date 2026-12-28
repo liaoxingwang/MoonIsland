@@ -399,6 +399,7 @@ Magenta	Rose
 Same as Windows	Comme Windows
 Saved as {}	Enregistré sous {}
 Saved just now	Enregistré à l'instant
+Saved weather	Météo enregistrée
 Saved {} ago	Enregistré il y a {}
 Say Yes when Windows asks	Répondez Oui quand Windows le demande
 Screen	Écran
@@ -730,3 +731,6 @@ Recording saved	Enregistrement enregistré
 Recording started	Recording, click again to stop
 Couldn't record	Impossible d'enregistrer
 Calculator	Calculatrice
+{} days until {}	{0} jours avant {1}
+Apps and settings	Applications et paramètres
+Web	Web

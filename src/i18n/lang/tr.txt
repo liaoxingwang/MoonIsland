@@ -419,6 +419,7 @@ Magenta	Gül
 Same as Windows	Windows ile aynı
 Saved as {}	{} olarak kaydedildi
 Saved just now	Az önce kaydedildi
+Saved weather	Kaydedilen hava durumu
 Saved {} ago	{} önce kaydedildi
 Say Yes when Windows asks	Windows sorduğunda Evet deyin
 Screen	Ekran
@@ -730,3 +731,6 @@ Recording saved	Kayıt kaydedildi
 Recording started	Recording, click again to stop
 Couldn't record	Kaydedilemedi
 Calculator	Hesap makinesi
+{} days until {}	{1} için {0} gün
+Apps and settings	Uygulamalar ve ayarlar
+Web	Web

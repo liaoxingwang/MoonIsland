@@ -27,6 +27,7 @@ Animation speed
 Anime
 App
 Appearance
+Apps and settings
 Apps listed in the Task Manager tab
 Apps not kept
 Apps on each screen
@@ -452,6 +453,7 @@ Right
 Same as Windows
 Saved as {}
 Saved just now
+Saved weather
 Saved {} ago
 Say Yes when Windows asks
 Screen
@@ -627,6 +629,7 @@ Wait for this one first
 Wallpaper
 Wallpapers
 Weather
+Web
 Website
 What drops down from the island
 What the closed island shows
@@ -699,6 +702,7 @@ under 1 min
 {} a day
 {} bytes
 {} days ago
+{} days until {}
 {} documents
 {} done
 {} events

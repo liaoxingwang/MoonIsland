@@ -280,6 +280,9 @@ impl Panel for TodoPanel {
             self.submit();
             return true;
         }
+        if self.field.on_key(key) {
+            return true;
+        }
         false
     }
 

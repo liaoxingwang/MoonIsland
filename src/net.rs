@@ -2,18 +2,39 @@
 //! user asked for (lyrics, weather, wallpapers). No cookies and nothing in
 //! Windows' web cache; what is kept, the callers keep in the data folder.
 
-use windows::Foundation::Uri;
+use std::sync::mpsc::channel;
+use std::time::Duration;
+
+use windows::Foundation::{AsyncOperationWithProgressCompletedHandler, IAsyncOperationWithProgress, Uri};
 use windows::Storage::Streams::{DataReader, InputStreamOptions};
 use windows::Web::Http::Filters::{HttpBaseProtocolFilter, HttpCacheReadBehavior, HttpCacheWriteBehavior, HttpCookieUsageBehavior};
 use windows::Web::Http::{HttpClient, HttpCompletionOption, HttpResponseMessage};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
-use windows::core::{HSTRING, Result};
+use windows::core::{HSTRING, Result, RuntimeType};
 
 use crate::log;
 
 const USER_AGENT: &str = "MoonIsland";
 /// Larger answers are refused.
 const MAX_BYTES: u32 = 40 * 1024 * 1024;
+/// No answer may hold a thread forever: a dead network must fail, not hang.
+const REQUEST_MS: u64 = 10_000;
+
+/// Waits for a WinRT request, cancelling it if it never comes back.
+fn cap<T: RuntimeType + 'static, P: RuntimeType + 'static>(op: IAsyncOperationWithProgress<T, P>) -> Result<T> {
+    let (done, wait) = channel::<()>();
+    let handler = AsyncOperationWithProgressCompletedHandler::<T, P>::new(move |_, _| {
+        let _ = done.send(());
+        Ok(())
+    });
+    op.SetCompleted(&handler)?;
+    if wait.recv_timeout(Duration::from_millis(REQUEST_MS)).is_err() {
+        let _ = op.Cancel();
+        log::debug("net: request timed out");
+        return Err(windows::core::Error::from_hresult(windows::core::HRESULT(0x800705B4u32 as i32)));
+    }
+    op.join()
+}
 
 pub struct Net(HttpClient);
 
@@ -35,7 +56,7 @@ impl Net {
 
     /// The answer, when the server gave one ("not found" and the like: `None`).
     fn get(&self, url: &str) -> Result<Option<HttpResponseMessage>> {
-        let resp = self.0.GetAsync(&Uri::CreateUri(&HSTRING::from(url))?)?.join()?;
+        let resp = cap(self.0.GetAsync(&Uri::CreateUri(&HSTRING::from(url))?)?)?;
         Ok(resp.IsSuccessStatusCode()?.then_some(resp))
     }
 
@@ -52,7 +73,7 @@ impl Net {
     /// The answer's bytes, when there are at most `most` of them.
     pub fn bytes_up_to(&self, url: &str, most: u32) -> Result<Option<Vec<u8>>> {
         // Only the headers first: the body is read below, a piece at a time.
-        let resp = self.0.GetWithOptionAsync(&Uri::CreateUri(&HSTRING::from(url))?, HttpCompletionOption::ResponseHeadersRead)?.join()?;
+        let resp = cap(self.0.GetWithOptionAsync(&Uri::CreateUri(&HSTRING::from(url))?, HttpCompletionOption::ResponseHeadersRead)?)?;
         if !resp.IsSuccessStatusCode()? {
             return Ok(None);
         }

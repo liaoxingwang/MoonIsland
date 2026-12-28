@@ -399,6 +399,7 @@ Magenta	玫瑰
 Same as Windows	与 Windows 相同
 Saved as {}	已另存为 {}
 Saved just now	刚刚已保存
+Saved weather	已保存的天气
 Saved {} ago	{}前已保存
 Say Yes when Windows asks	Windows 询问时，请选择“是”
 Screen	屏幕
@@ -730,3 +731,6 @@ Recording saved	录像已保存
 Recording started	录制中，再点一次停止
 Couldn't record	无法录制
 Calculator	计算器
+{} days until {}	距{1}还有 {0} 天
+Apps and settings	应用和设置
+Web	网页

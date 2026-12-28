@@ -1,7 +1,7 @@
 //! The clipboard panel: a scrolling strip of cards (text, links, pictures,
 //! files) with tabs, search, pin, delete, copy back and drag out.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -34,6 +34,8 @@ const FOOT_H: f32 = 26.0;
 const SEARCH_W: f32 = 150.0;
 const THUMB_PX: u32 = 256;
 const MAX_THUMBS: usize = 24;
+/// Thumbnails decoded at one opening, to keep the switch responsive.
+const THUMBS_PER_OPEN: usize = 6;
 const SAVE_EVERY_MS: u64 = 1000;
 /// How long the bin waits for the confirming second click.
 const CLEAR_CONFIRM_MS: u64 = 3000;
@@ -136,6 +138,9 @@ pub struct ClipPanel {
     paused: bool,
     scroll: f32,
     thumbs: HashMap<u64, ID2D1Bitmap1>,
+    /// Ids already asked for, including the ones that had no picture, so a
+    /// failing decode is never retried on every tab switch.
+    thumb_tried: HashSet<u64>,
     dirty: bool,
     last_save: u64,
     max_items: usize,
@@ -156,6 +161,7 @@ impl ClipPanel {
             paused: false,
             scroll: 0.0,
             thumbs: HashMap::new(),
+            thumb_tried: HashSet::new(),
             dirty: false,
             last_save: 0,
             max_items: max,
@@ -242,8 +248,13 @@ impl ClipPanel {
     }
 
     fn load_thumb(&mut self, id: u64, dev: &RenderDevice) {
-        if self.thumbs.contains_key(&id) {
+        if self.thumbs.contains_key(&id) || self.thumb_tried.contains(&id) {
             return;
+        }
+        self.thumb_tried.insert(id);
+        if self.thumb_tried.len() > MAX_THUMBS * 4 {
+            let live: HashSet<u64> = self.store.items.iter().map(|i| i.id).collect();
+            self.thumb_tried.retain(|id| live.contains(id));
         }
         let Some(item) = self.store.items.iter().find(|i| i.id == id) else { return };
         let bmp = match (&item.kind, &item.image_file, item.files.first()) {
@@ -460,7 +471,11 @@ impl Panel for ClipPanel {
     }
 
     fn on_open(&mut self, ctx: &mut Ctx) {
-        let ids: Vec<u64> = self.store.items.iter().take(MAX_THUMBS).map(|i| i.id).collect();
+        // A handful per opening: decoding 24 pictures on the UI thread made
+        // switching to this tab stutter. The rest come on the next openings.
+        let ids: Vec<u64> = self.store.items.iter().take(MAX_THUMBS).map(|i| i.id)
+            .filter(|id| !self.thumbs.contains_key(id) && !self.thumb_tried.contains(id))
+            .take(THUMBS_PER_OPEN).collect();
         for id in ids {
             self.load_thumb(id, ctx.dev);
         }
@@ -581,6 +596,10 @@ impl Panel for ClipPanel {
                 false
             }
         }
+    }
+
+    fn on_key(&mut self, key: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY, _ctx: &mut Ctx) -> bool {
+        self.search.on_key(key)
     }
 
     fn on_char(&mut self, c: char, _ctx: &mut Ctx) -> bool {

@@ -399,6 +399,7 @@ Magenta	Rosa
 Same as Windows	Igual que Windows
 Saved as {}	Guardado como {}
 Saved just now	Guardado ahora mismo
+Saved weather	Tiempo guardado
 Saved {} ago	Guardado hace {}
 Say Yes when Windows asks	Di Sí cuando Windows pregunte
 Screen	Pantalla
@@ -730,3 +731,6 @@ Recording saved	Grabación guardada
 Recording started	Recording, click again to stop
 Couldn't record	No se pudo grabar
 Calculator	Calculadora
+{} days until {}	{0} días hasta {1}
+Apps and settings	Aplicaciones y configuración
+Web	Web
