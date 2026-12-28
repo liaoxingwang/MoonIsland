@@ -22,7 +22,7 @@ use crate::ui::hit::{Action, HitRegion};
 use crate::ui::painter::{Align, Painter, TextStyle};
 
 /// The day's column, and the space between it and the month (DIP).
-const DAY_W: f32 = 196.0;
+const DAY_W: f32 = 232.0;
 const GAP: f32 = 18.0;
 const HEAD_H: f32 = 26.0;
 /// The line under the month's head: how far the next holiday is.
@@ -144,6 +144,7 @@ impl CalendarPanel {
     }
 
     fn draw_day(&self, p: &mut Painter, r: RectF, today: Day) {
+
         let theme = p.theme.clone();
         let d = self.picked;
         let line = |size: f32, weight: u16, color: Rgba| TextStyle { size, weight, color, ..TextStyle::default() };
@@ -153,13 +154,39 @@ impl CalendarPanel {
         let side = RectF { x: r.x + nw + 10.0, w: r.w - nw - 10.0, ..r };
         p.text(&d.text("dddd"), RectF { h: 20.0, ..side }, &line(14.5, 600, theme.accent));
         let holiday = holiday_on(d).map(|(en, zh)| if crate::i18n::current() == crate::i18n::Lang::ZhCn { zh } else { en });
-        let second = match holiday {
-            Some(name) => format!("{}  ·  {}  ·  {}", distance(d, today), trf("W{}", &[&d.week()]), name),
-            None => format!("{}  ·  {}", distance(d, today), trf("W{}", &[&d.week()])),
+        let week = trf("W{}", &[&d.week()]);
+        let away = distance(d, today);
+        // Shorten the line only as much as its column needs, so a holiday's
+        // name is shown whole instead of being clipped mid-word.
+        let choices: Vec<String> = match holiday {
+            Some(name) => vec![format!("{away}  ·  {week}  ·  {name}"), format!("{week}  ·  {name}"), name.to_string()],
+            None => vec![format!("{away}  ·  {week}"), week.clone()],
         };
-        let tone = if holiday.is_some() { HOLIDAY } else { theme.subtext };
-        p.text(&second, RectF { y: r.y + 19.0, h: 17.0, ..side }, &TextStyle { size: 12.0, weight: if holiday.is_some() { 600 } else { 400 }, color: tone, ..TextStyle::default() });
+        let st = TextStyle { size: 12.0, weight: if holiday.is_some() { 600 } else { 400 }, color: if holiday.is_some() { HOLIDAY } else { theme.subtext }, ..TextStyle::default() };
+        let second = choices.iter().find(|s| p.text_width(s, &st) <= side.w).cloned().unwrap_or_else(|| Self::fit_text(p, &choices[0], side.w, &st));
+        p.text(&second, RectF { y: r.y + 19.0, h: 17.0, ..side }, &st);
         p.text(&clock_text().0, RectF { y: r.y + 35.0, h: 19.0, ..side }, &line(13.5, 600, theme.text));
+    }
+
+    /// A line cut to `w` with an ellipsis, so no text is ever clipped mid-glyph.
+    fn fit_text(p: &Painter, s: &str, w: f32, st: &TextStyle) -> String {
+        if p.text_width(s, st) <= w {
+            return s.to_string();
+        }
+        let chars: Vec<char> = s.chars().collect();
+        let mut lo = 0usize;
+        let mut hi = chars.len();
+        while lo < hi {
+            let mid = (lo + hi + 1) / 2;
+            let cut: String = chars[..mid].iter().collect();
+            if p.text_width(&format!("{cut}…"), st) <= w {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        let cut: String = chars[..lo].iter().collect();
+        format!("{cut}…")
     }
 
     fn draw_reminders(&mut self, p: &mut Painter, r: RectF, hits: &mut Vec<HitRegion>) {

@@ -741,3 +741,16 @@ Pixel	Пиксель
 Festival	Праздник
 Neon Glow	Неоновое сияние
 Polar Aurora	Полярное сияние
+Sakura	Сакура
+Cyber City	Кибер-город
+Deep Ocean	Глубокий океан
+Dunes	Дюны
+Glass	Стекло
+Retro Pop	Ретро-поп
+Galaxy	Галактика
+Dreamscape	Мир снов
+Neon Rain	Неоновый дождь
+Oriental	Восток
+Pixel Arcade	Пиксель-аркада
+Polar Light	Полярное сияние
+Festive Nights	Праздничные ночи

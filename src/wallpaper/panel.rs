@@ -20,7 +20,7 @@ use crate::settings::edit::save_key;
 use crate::ui::hit::{Action, HitRegion};
 use crate::ui::painter::{Align, Painter, TextStyle};
 
-const HEAD_H: f32 = 50.0;
+const HEAD_H: f32 = 76.0;
 const GAP: f32 = 8.0;
 const ROWS: usize = 2;
 const RADIUS: f32 = 12.0;
@@ -35,14 +35,14 @@ const CHIP_PAD: f32 = 8.0;
 const CHIP_PAD_MIN: f32 = 2.5;
 const CHIP_TEXT: f32 = 11.5;
 const CHIP_GAP: f32 = 2.0;
-/// Sixteen sections in two rows of eight, so names stay readable.
-const CHIP_ROWS: usize = 2;
-const CHIP_PER_ROW: usize = 8;
+/// Twenty-nine sections in three rows of ten, so names stay readable.
+const CHIP_ROWS: usize = 3;
+const CHIP_PER_ROW: usize = 10;
 const CHIP_ROW_GAP: f32 = 3.0;
 /// The list is looked up again after this long, and sooner after a failure.
 const FRESH_MS: u64 = 2 * 60 * 60_000;
 const RETRY_MS: u64 = 20_000;
-/// Card bitmaps kept in memory; with 5,000+ pictures per section they are
+/// Card bitmaps kept in memory; with 12,000 pictures per section they are
 /// loaded only for the cards on screen and evicted oldest first.
 const THUMB_KEEP: usize = 160;
 const PENDING_KEEP: usize = 64;
@@ -66,7 +66,7 @@ pub enum WallAction {
 #[derive(Default)]
 struct Shelf {
     pictures: Vec<Picture>,
-    /// The same list as `Pick`s, built once: 5,200+ String clones per frame
+    /// The same list as `Pick`s, built once: 12,000 String clones per frame
     /// would make switching and scrolling stutter.
     cards: Vec<Pick>,
     looking: bool,
@@ -212,7 +212,7 @@ impl WallPanel {
         hits.push(HitRegion { rect: both, action: Action::Wall(WallAction::ToggleDaily), drag: false });
 
         let st = TextStyle { size: CHIP_TEXT, weight: 600, align: Align::Center, ..TextStyle::default() };
-        let row_h = (r.h - CHIP_ROW_GAP) / CHIP_ROWS as f32;
+        let row_h = (r.h - CHIP_ROW_GAP * (CHIP_ROWS - 1) as f32) / CHIP_ROWS as f32;
         let chip_h = row_h.min(CHIP_H);
         let room = words.x - r.x;
         for row in 0..CHIP_ROWS {

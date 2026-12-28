@@ -280,7 +280,6 @@ fn read_toasts_uia() -> Vec<NotifItem> {
     use windows::Win32::Foundation::{HWND, LPARAM};
     use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
     use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, TreeScope_Descendants};
-    use windows::core::Result;
     use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWindowTextW, IsWindowVisible};
     use windows::core::BOOL;
 

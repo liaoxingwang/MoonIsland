@@ -103,7 +103,7 @@ pub struct MusicService {
     shared: Arc<Shared>,
 }
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     unsafe { GetTickCount64() }
 }
 
@@ -125,24 +125,45 @@ impl MusicService {
         if let Ok(mut live) = LIVE.lock() {
             *live = Some(weak.clone());
         }
+        let init_w = weak.clone();
         let spawned = std::thread::Builder::new().name("music".into()).spawn(move || {
             unsafe {
                 let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             }
-            if let Err(e) = init(&weak) {
+            if let Err(e) = init(&init_w) {
                 log::debug(&format!("media sessions unavailable: {e}"));
             }
         });
         if let Err(e) = spawned {
             log::debug(&format!("music thread failed: {e}"));
         }
+        // Players that never open a GSMTC session (NetEase Cloud Music on
+        // many Windows builds) only change their window title; poll it too.
+        let w = weak.clone();
+        let _ = std::thread::Builder::new().name("music-window".into()).spawn(move || {
+            unsafe {
+                let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            }
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(2_000));
+                if w.upgrade().is_none() {
+                    break;
+                }
+                fallback(&w);
+                refresh(&w);
+            }
+        });
         MusicService { shared }
     }
 
     /// Sends a button press to the shown session. Never blocks the caller.
     pub fn act(&self, a: MusicAction) {
         let Ok(shown) = self.shared.shown.lock() else { return };
-        let Some(s) = &shown.session else { return };
+        let Some(s) = &shown.session else {
+            drop(shown);
+            super::window::act(a);
+            return;
+        };
         let r = match a {
             MusicAction::PlayPause => s.TryTogglePlayPauseAsync().map(drop),
             MusicAction::Next => s.TrySkipNextAsync().map(drop),
@@ -329,6 +350,39 @@ fn refresh(weak: &Weak<Shared>) {
                 st.art_pending = false;
             }
         }
+    }
+}
+
+/// Shows a player's window title when no GSMTC session has a track. Kept
+/// apart from `refresh` so it also works on builds where the media manager
+/// cannot be created at all.
+fn fallback(weak: &Weak<Shared>) {
+    let Some(shared) = weak.upgrade() else { return };
+    let Ok(mut st) = shared.state.lock() else { return };
+    let current = st.last_sent.as_ref().and_then(|o| o.as_ref());
+    if current.is_some_and(|s| !s.title.is_empty() && s.playing) {
+        return;
+    }
+    let player = PLAYER.lock().map(|p| p.clone()).unwrap_or_default();
+    let snap = super::window::poll().filter(|s| player.is_empty() || s.app_id.eq_ignore_ascii_case(&player));
+    if snap.is_some()
+        && let Ok(mut shown) = shared.shown.lock()
+    {
+        *shown = Shown::default();
+    }
+    let changed = st.last_sent.as_ref() != Some(&snap);
+    if changed {
+        st.last_sent = Some(snap.clone());
+        if let Some(s) = &snap
+            && let Ok(mut seen) = SEEN.lock()
+            && !seen.iter().any(|id| id.eq_ignore_ascii_case(&s.app_id))
+        {
+            seen.push(s.app_id.clone());
+        }
+    }
+    drop(st);
+    if changed {
+        shared.tx.send(AppEvent::Media(snap));
     }
 }
 

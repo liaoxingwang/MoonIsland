@@ -741,3 +741,16 @@ Pixel	像素
 Festival	节日
 Neon Glow	霓虹夜色
 Polar Aurora	极光之夜
+Sakura	樱花
+Cyber City	赛博都市
+Deep Ocean	深海
+Dunes	沙丘
+Glass	玻璃
+Retro Pop	复古波普
+Galaxy	星云
+Dreamscape	梦境
+Neon Rain	霓虹雨夜
+Oriental	东方
+Pixel Arcade	像素街机
+Polar Light	极光
+Festive Nights	节庆夜

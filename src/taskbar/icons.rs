@@ -87,7 +87,7 @@ fn plain_shell_icon(px: &[u8]) -> bool {
     if count == 0 {
         return true;
     }
-    let (mut filled, mut grey) = (0usize, 0usize);
+    let (mut filled, mut grey, mut colorful) = (0usize, 0usize, 0usize);
     let (mut min, mut max) = (255u8, 0u8);
     for p in px.chunks_exact(4) {
         if p[3] < 200 {
@@ -97,13 +97,24 @@ fn plain_shell_icon(px: &[u8]) -> bool {
         let (b, g, r) = (p[0] as i32, p[1] as i32, p[2] as i32);
         let spread = (r - g).abs().max((g - b).abs()).max((r - b).abs());
         let light = ((r + g + b) / 3).clamp(0, 255) as u8;
+        if spread > 16 {
+            colorful += 1;
+        }
         if spread <= 12 && (80..=230).contains(&light) {
             grey += 1;
             min = min.min(light);
             max = max.max(light);
         }
     }
-    filled * 4 >= count * 3 && grey * 10 >= filled * 9 && max.saturating_sub(min) <= 24
+    if filled * 4 < count * 3 {
+        return false;
+    }
+    // A whole flat grey tile: nearly every opaque pixel is the same grey.
+    let whole = grey * 10 >= filled * 9 && max.saturating_sub(min) <= 24;
+    // A grey square inside a dark rounded tile (the shell's "no icon" picture
+    // on newer builds), sometimes with a thin coloured running underline.
+    let inset = grey * 4 >= filled && colorful * 20 <= filled && max.saturating_sub(min) <= 24;
+    whole || inset
 }
 
 /// WM_GETICON's ICON_BIG.
@@ -601,6 +612,19 @@ mod tests {
             .flat_map(|i| [100 + (i / 32) as u8, 100 + (i / 32) as u8, 100 + (i / 32) as u8, 255])
             .collect::<Vec<_>>();
         assert!(!plain_shell_icon(&shaded));
+        // The exact picture in the user's screenshot: a dark rounded tile,
+        // an inset 158-grey square and a thin coloured running bar.
+        let mut inset = vec![[28, 28, 28, 255]; 32 * 32];
+        for y in 8..24 {
+            for x in 8..24 {
+                inset[y * 32 + x] = [158, 158, 158, 255];
+            }
+        }
+        for x in 12..20 {
+            inset[29 * 32 + x] = [255, 194, 76, 255];
+        }
+        let inset = inset.into_iter().flatten().collect::<Vec<_>>();
+        assert!(plain_shell_icon(&inset), "the exact grey square with a blue bar from the dock");
     }
 
     /// Live check (run with --ignored): no pin's icon has a pixel brighter
@@ -731,7 +755,10 @@ impl IconCache {
                 icon
             }
             None => shell_icon(dev, s, px).ok(),
-        });
+        })
+        // No shell picture, or only its plain grey placeholder: show our own
+        // logo rather than a blank square.
+        .or_else(|| crate::brand::logo(dev, px).ok());
         if no_window_icon {
             let tries = self.waiting.get(&k).map_or(0, |&(_, t)| t + 1);
             self.waiting.insert(k.clone(), (Instant::now(), tries));
@@ -757,7 +784,9 @@ impl IconCache {
         }
         // Only the shell's icons come in sizes of their own; a window's
         // icon, the other kinds, are what `get` gives.
-        let first = sources.iter().find(|s| !s.is_empty())?;
+        let Some(first) = sources.iter().find(|s| !s.is_empty()) else {
+            return crate::brand::logo(dev, large).ok();
+        };
         if window_of(first).is_some() {
             return self.get(dev, key, sources, large);
         }

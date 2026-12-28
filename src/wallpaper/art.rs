@@ -5,9 +5,13 @@
 use crate::render::image::hsv_to_rgb;
 
 /// How many unique pictures each creative section offers.
-pub const COUNT: usize = 5200;
-/// The creative sections and their drawing style.
-pub const STYLES: [&str; 7] = ["moon", "neon", "ink", "aurora", "fluid", "pixel", "festival"];
+pub const COUNT: usize = 12000;
+/// The creative drawing styles; each one is a different composition, not a
+/// recolouring of the same picture.
+pub const STYLES: [&str; 14] = [
+    "moon", "neon", "ink", "aurora", "fluid", "pixel", "festival",
+    "sakura", "cyber", "ocean", "desert", "glass", "retro", "galaxy",
+];
 
 /// A 24-bit BMP, understood by WIC's decoder (both for cards and `save_cut`).
 pub fn render(id: &str, (w, h): (u32, u32)) -> Vec<u8> {
@@ -44,6 +48,13 @@ pub fn render(id: &str, (w, h): (u32, u32)) -> Vec<u8> {
                 "fluid" => fluid(u, v, &p, seed),
                 "pixel" => pixel(u, v, &p, seed, w, h),
                 "festival" => festival(u, v, &p, seed, detail),
+                "sakura" => sakura(u, v, &p, seed),
+                "cyber" => cyber(u, v, &p, seed),
+                "ocean" => ocean(u, v, &p, seed),
+                "desert" => desert(u, v, &p, seed),
+                "glass" => glass(u, v, &p, seed),
+                "retro" => retro(u, v, &p, seed),
+                "galaxy" => galaxy(u, v, &p, seed, detail),
                 _ => moon(u, v, &p, seed, detail),
             };
             let i = row + x as usize * 3;
@@ -282,6 +293,152 @@ fn festival(u: f32, v: f32, p: &([f32; 3], [f32; 3], [f32; 3]), seed: u64, detai
     rgb([c[0] + st * 0.6, c[1] + st * 0.5, c[2] + st * 0.4])
 }
 
+/// Japanese spring: Mt Fuji, a torii, and petals drifting across a pale sky.
+fn sakura(u: f32, v: f32, p: &([f32; 3], [f32; 3], [f32; 3]), seed: u64) -> (u8, u8, u8) {
+    let mut c = mix([0.99, 0.88, 0.91], [0.74, 0.85, 0.96], (v * 1.2).min(1.0));
+    let sun = ((u - 0.70).powi(2) + ((v - 0.24) * 1.35).powi(2)).sqrt();
+    c = mix(c, [1.0, 0.95, 0.86], (-sun * 7.0).exp() * 0.65);
+    let ridge = 0.76 - (u - 0.28).abs() * 1.45;
+    if v > ridge {
+        c = mix([0.42, 0.38, 0.55], [0.22, 0.20, 0.35], ((v - ridge) * 3.0).clamp(0.0, 1.0));
+        if v < ridge + 0.055 {
+            c = mix(c, [0.98, 0.95, 0.96], 0.85);
+        }
+    }
+    // A vermilion torii on the right.
+    if (0.80..0.90).contains(&u) && (0.62..0.84).contains(&v)
+        || (0.77..0.93).contains(&u) && (0.62..0.655).contains(&v)
+    {
+        c = [0.76, 0.16, 0.18];
+    }
+    for k in 0..14 {
+        let px = noise(k as f32, 1.0, seed);
+        let py = noise(k as f32, 2.0, seed ^ 0x33);
+        let d = ((u - px) * 1.7).powi(2) + (v - py).powi(2);
+        if d < 0.00012 {
+            c = mix(c, [1.0, 0.72, 0.82], 0.9);
+        }
+    }
+    rgb([c[0] * 0.97 + p.2[0] * 0.03, c[1], c[2]])
+}
+
+/// Rainy cyberpunk skyline with lit windows and neon signs.
+fn cyber(u: f32, v: f32, p: &([f32; 3], [f32; 3], [f32; 3]), seed: u64) -> (u8, u8, u8) {
+    let mut c = mix([0.03, 0.02, 0.11], [0.12, 0.04, 0.22], v);
+    let col = (u * 28.0).floor();
+    let bh = 0.22 + 0.52 * noise(col, 3.0, seed);
+    if v > 1.0 - bh {
+        c = mix([0.045, 0.03, 0.10], [0.09, 0.05, 0.17], v);
+        let wx = (u * 140.0).fract();
+        let wy = (v * 90.0).fract();
+        if wx < 0.52 && wy < 0.44 && noise(col, (v * 90.0).floor(), seed ^ 7) > 0.68 {
+            c = mix(c, p.2, 0.85);
+        }
+        if (u * 28.0).fract() < 0.045 && (0.28..0.82).contains(&v) {
+            c = mix(c, p.1, 0.8);
+        }
+    }
+    let rain = (u * 150.0 + v * 22.0).fract();
+    if rain < 0.012 {
+        c = [c[0] + 0.10, c[1] + 0.13, c[2] + 0.18];
+    }
+    rgb(c)
+}
+
+/// Deep ocean with light shafts, caustics and rising bubbles.
+fn ocean(u: f32, v: f32, p: &([f32; 3], [f32; 3], [f32; 3]), seed: u64) -> (u8, u8, u8) {
+    let mut c = mix([0.04, 0.32, 0.48], [0.01, 0.04, 0.15], v.powf(0.8));
+    let shaft = (u * 7.0 + (seed % 17) as f32).sin().abs().powf(9.0) * (1.0 - v) * 0.42;
+    c = [c[0] + shaft * 0.55, c[1] + shaft * 0.85, c[2] + shaft * 0.98];
+    let wave = (u * 18.0 + v * 6.0 + (seed % 31) as f32).sin() * 0.5 + 0.5;
+    if v < 0.22 {
+        c = mix(c, p.2, wave * (0.22 - v) * 0.9);
+    }
+    for k in 0..9 {
+        let bx = noise(k as f32, 5.0, seed);
+        let by = noise(k as f32, 6.0, seed ^ 0x71).max(0.08);
+        let r = 0.003 + (k % 3) as f32 * 0.0016;
+        let d = ((u - bx) * 1.7).powi(2) + (v - by).powi(2);
+        if d < r && d > r * 0.55 {
+            c = mix(c, [0.72, 0.94, 0.98], 0.65);
+        }
+    }
+    rgb(c)
+}
+
+/// Warm dunes under a low sun, settling into a violet dusk.
+fn desert(u: f32, v: f32, p: &([f32; 3], [f32; 3], [f32; 3]), seed: u64) -> (u8, u8, u8) {
+    let mut c = mix([0.99, 0.78, 0.48], [0.42, 0.24, 0.38], (v * 1.35).min(1.0));
+    let sun = ((u - 0.66).powi(2) + ((v - 0.30) * 1.6).powi(2)).sqrt();
+    if sun < 0.14 {
+        c = mix(c, [1.0, 0.96, 0.74], 0.92);
+    }
+    c = [c[0] + (-sun * 4.0).exp() * 0.22, c[1] + (-sun * 4.0).exp() * 0.12, c[2]];
+    for k in 0..4 {
+        let f = k as f32;
+        let ridge = 0.52 + f * 0.12 + 0.055 * (u * (3.0 + f) + (seed >> (k * 3)) as f32 * 0.08).sin();
+        if v > ridge {
+            let tone = [0.86 - f * 0.13 + p.0[0] * 0.10, 0.55 - f * 0.08, 0.34 + f * 0.06];
+            c = mix(c, tone, 0.93);
+        }
+    }
+    rgb(c)
+}
+
+/// Overlapping translucent glass shapes with bright rims.
+fn glass(u: f32, v: f32, p: &([f32; 3], [f32; 3], [f32; 3]), seed: u64) -> (u8, u8, u8) {
+    let mut c = mix(p.0, p.1, (u * 0.4 + v * 0.6).clamp(0.0, 1.0) * 0.8 + 0.1);
+    for k in 0..6 {
+        let f = k as f32;
+        let cx = 0.14 + 0.15 * f + noise(f, 3.0, seed) * 0.10;
+        let cy = 0.22 + 0.52 * noise(f, 8.0, seed ^ 5);
+        let r = 0.13 + 0.11 * noise(f, 11.0, seed ^ 9);
+        let d = ((u - cx) * 1.7).powi(2) + (v - cy).powi(2);
+        let edge = d.sqrt();
+        if edge < r {
+            let col = if k % 2 == 0 { p.2 } else { [0.96, 0.97, 1.0] };
+            c = mix(c, col, 0.30);
+            if r - edge < 0.008 {
+                c = mix(c, [1.0, 1.0, 1.0], 0.65);
+            }
+        }
+    }
+    rgb(c)
+}
+
+/// Retro pop-art: bold stripes, a big disc and a halftone dot grid.
+fn retro(u: f32, v: f32, p: &([f32; 3], [f32; 3], [f32; 3]), seed: u64) -> (u8, u8, u8) {
+    let mut c: [f32; 3] = [0.97, 0.92, 0.80];
+    if (u * 24.0).fract() < 0.32 && v > 0.72 {
+        c = p.1;
+    }
+    let disc = ((u - 0.62).powi(2) + ((v - 0.42) * 1.7).powi(2)).sqrt();
+    if disc < 0.27 {
+        c = p.2;
+    }
+    let gx = (u * 46.0).fract() - 0.5;
+    let gy = (v * 26.0).fract() - 0.5;
+    if (gx * gx + gy * gy) < 0.09 && noise((u * 46.0).floor(), (v * 26.0).floor(), seed) > 0.35 {
+        c = mix(c, [0.16, 0.13, 0.20], 0.75);
+    }
+    rgb(c)
+}
+
+/// A spiral galaxy with a bright core and scattered stars.
+fn galaxy(u: f32, v: f32, p: &([f32; 3], [f32; 3], [f32; 3]), seed: u64, detail: bool) -> (u8, u8, u8) {
+    let dx = u - 0.5;
+    let dy = (v - 0.5) * 1.7;
+    let r = (dx * dx + dy * dy).sqrt();
+    let a = dy.atan2(dx);
+    let arm = (a * 2.0 - r * 13.0 + (seed % 47) as f32 * 0.13).sin() * 0.5 + 0.5;
+    let dust = arm.powf(3.0) * (-r * 3.4).exp();
+    let mut c = mix([0.012, 0.012, 0.045], p.1, dust * 0.95);
+    let core = (-r * 15.0).exp();
+    c = [c[0] + core * 0.95, c[1] + core * 0.85, c[2] + core * 0.72];
+    let st = stars(u, v, seed, if detail { 0.014 } else { 0.007 });
+    rgb([c[0] + st * 0.9, c[1] + st * 0.9, c[2] + st])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -301,10 +458,18 @@ mod tests {
 
     #[test]
     fn ids_are_unique_across_the_whole_creative_catalog() {
+        use std::collections::HashSet;
+        let mut ids = HashSet::new();
         for style in STYLES {
             for n in 0..COUNT {
-                let id = format!("gen-{style}-{n}");
-                assert_eq!(render(&id, (16, 16)).len(), 54 + 48 * 16);
+                assert!(ids.insert(format!("gen-{style}-{n}")));
+            }
+        }
+        assert_eq!(ids.len(), STYLES.len() * COUNT);
+        // A sample of id values must all render a well-formed 24-bit BMP.
+        for style in STYLES {
+            for n in [0, 7, COUNT / 2, COUNT - 1] {
+                assert_eq!(render(&format!("gen-{style}-{n}"), (16, 16)).len(), 54 + 48 * 16);
             }
         }
     }

@@ -21,8 +21,13 @@ use crate::events::{AppEvent, EventSender};
 use crate::log;
 use crate::tools::{News, capture};
 
-const FPS: u32 = 15;
-const BITRATE: u32 = 4_000_000;
+const FPS: u32 = 30;
+/// Bits enough for a crisp full-screen picture at 30 fps (clamped).
+const MIN_BITRATE: u32 = 8_000_000;
+const MAX_BITRATE: u32 = 24_000_000;
+fn bitrate(w: u32, h: u32) -> u32 {
+    ((u64::from(w) * u64::from(h) * u64::from(FPS) / 5).clamp(u64::from(MIN_BITRATE), u64::from(MAX_BITRATE))) as u32
+}
 /// Media Foundation counts time in 100 ns units.
 const HNS: u64 = 10_000_000;
 
@@ -91,7 +96,7 @@ fn record() -> Result<PathBuf, String> {
         let out = MFCreateMediaType().map_err(|e| e.message().to_string())?;
         out.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video).map_err(|e| e.message().to_string())?;
         out.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_H264).map_err(|e| e.message().to_string())?;
-        out.SetUINT32(&MF_MT_AVG_BITRATE, BITRATE).map_err(|e| e.message().to_string())?;
+        out.SetUINT32(&MF_MT_AVG_BITRATE, bitrate(w, h)).map_err(|e| e.message().to_string())?;
         out.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32).map_err(|e| e.message().to_string())?;
         out.SetUINT64(&MF_MT_FRAME_SIZE, pack(w, h)).map_err(|e| e.message().to_string())?;
         out.SetUINT64(&MF_MT_FRAME_RATE, pack(FPS, 1)).map_err(|e| e.message().to_string())?;
@@ -134,31 +139,42 @@ fn record() -> Result<PathBuf, String> {
 
         let frame_hns = HNS / u64::from(FPS);
         let frame_ns = frame_hns * 100;
+        // 1 ms system timer so the frame wait doesn't round up to 15 ms and
+        // make a 30 fps recording stutter.
+        let period = windows::Win32::Media::timeBeginPeriod(1);
         let started = Instant::now();
         let mut frame = 0u64;
-        let mut last_hns = 0i64;
+        let mut skipped = 0u64;
         let mut failure = None;
         while !STOP.load(Ordering::Acquire) {
-            let at = started + Duration::from_nanos(frame_ns * frame);
-            let now = Instant::now();
-            if at > now {
-                std::thread::sleep(at - now);
+            let target_ns = frame_ns * frame;
+            let now_ns = started.elapsed().as_nanos() as u64;
+            // Encoder behind by more than a frame: skip that slot instead of
+            // piling up delay, so the movie keeps real time (no speed-up).
+            if now_ns > target_ns + frame_ns {
+                frame = now_ns / frame_ns + 1;
+                skipped += 1;
+                continue;
+            }
+            if now_ns < target_ns {
+                let wait = Duration::from_nanos(target_ns - now_ns);
+                if wait > Duration::from_millis(2) {
+                    std::thread::sleep(wait - Duration::from_millis(1));
+                }
+                while started.elapsed().as_nanos() as u64 + 200_000 < target_ns {
+                    std::thread::yield_now();
+                }
             }
             let ok = BitBlt(mem, 0, 0, w as i32, h as i32, Some(screen), 0, 0, SRCCOPY).is_ok();
             if !ok {
                 failure = Some("Windows didn't allow reading the screen".to_string());
                 break;
             }
-            // A large screen may not keep up with 15 fps, so the time of
-            // each frame comes from the clock: the video always lasts as
-            // long as the recording did (a shorter look, not a time-lapse).
-            let now_hns = (started.elapsed().as_nanos() / 100) as i64;
-            let (stamp, duration) = if frame == 0 {
-                (0, frame_hns as i64)
-            } else {
-                (now_hns.max(last_hns + 1), (now_hns - last_hns).max(1))
-            };
-            last_hns = stamp;
+            // Constant frame rate: the encoder's declared rate and every
+            // sample's stamp/duration agree, so playback never speeds up,
+            // slows down or repeats frames to fit a mismatched clock.
+            let stamp = (frame * frame_hns) as i64;
+            let duration = frame_hns as i64;
             let buffer: IMFMediaBuffer = match MFCreateMemoryBuffer(bytes) {
                 Ok(b) => b,
                 Err(e) => { failure = Some(e.message().to_string()); break; }
@@ -195,6 +211,10 @@ fn record() -> Result<PathBuf, String> {
         let _ = DeleteObject(HGDIOBJ(bmp.0));
         let _ = DeleteDC(mem);
         ReleaseDC(None, screen);
+        if period == 0 {
+            windows::Win32::Media::timeEndPeriod(1);
+        }
+        log::debug(&format!("record: {w}x{h} @ {FPS} fps, {frame} frames, {skipped} skipped, {} kbps", bitrate(w, h) / 1000));
 
         if let Some(why) = failure {
             let _ = writer.Finalize();

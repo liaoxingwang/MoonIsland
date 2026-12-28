@@ -54,11 +54,24 @@ pub enum Section {
     Fluid,
     Pixel,
     Festival,
+    Sakura,
+    Cyber,
+    Ocean,
+    Desert,
+    Glass,
+    Retro,
+    Galaxy,
+    Dreamscape,
+    NeonRain,
+    Oriental,
+    Arcade,
+    Polar,
+    Festive,
 }
 
 /// Every section with its name in config.toml and on its chip (English:
 /// `tr` where shown).
-pub const SECTIONS: [(Section, &str, &str); 16] = [
+pub const SECTIONS: [(Section, &str, &str); 29] = [
     (Section::Calm, "calm", k!("Calm")),
     (Section::Anime, "anime", k!("Anime")),
     (Section::Ghibli, "ghibli", k!("Ghibli")),
@@ -75,6 +88,19 @@ pub const SECTIONS: [(Section, &str, &str); 16] = [
     (Section::Fluid, "fluid", k!("Fluid")),
     (Section::Pixel, "pixel", k!("Pixel")),
     (Section::Festival, "festival", k!("Festival")),
+    (Section::Sakura, "sakura", k!("Sakura")),
+    (Section::Cyber, "cyber", k!("Cyber City")),
+    (Section::Ocean, "ocean", k!("Deep Ocean")),
+    (Section::Desert, "desert", k!("Dunes")),
+    (Section::Glass, "glass", k!("Glass")),
+    (Section::Retro, "retro", k!("Retro Pop")),
+    (Section::Galaxy, "galaxy", k!("Galaxy")),
+    (Section::Dreamscape, "dreamscape", k!("Dreamscape")),
+    (Section::NeonRain, "neonrain", k!("Neon Rain")),
+    (Section::Oriental, "oriental", k!("Oriental")),
+    (Section::Arcade, "arcade", k!("Pixel Arcade")),
+    (Section::Polar, "polar", k!("Polar Light")),
+    (Section::Festive, "festive", k!("Festive Nights")),
 ];
 
 impl Section {
@@ -86,17 +112,31 @@ impl Section {
         self.entry().1
     }
 
-    /// The generative style, for the creative sections.
-    pub fn art(self) -> Option<&'static str> {
+    /// The styles a section leads with. Empty for the photo sections; every
+    /// creative section has its own mix, so no two collections look alike.
+    pub fn styles(self) -> &'static [&'static str] {
         match self {
-            Section::Moon => Some("moon"),
-            Section::Neon => Some("neon"),
-            Section::Ink => Some("ink"),
-            Section::Aurora => Some("aurora"),
-            Section::Fluid => Some("fluid"),
-            Section::Pixel => Some("pixel"),
-            Section::Festival => Some("festival"),
-            _ => None,
+            Section::Moon => &["moon", "galaxy"],
+            Section::Neon => &["neon", "cyber"],
+            Section::Ink => &["ink", "sakura"],
+            Section::Aurora => &["aurora", "ocean"],
+            Section::Fluid => &["fluid", "glass"],
+            Section::Pixel => &["pixel", "retro"],
+            Section::Festival => &["festival", "sakura"],
+            Section::Sakura => &["sakura", "ink"],
+            Section::Cyber => &["cyber", "neon"],
+            Section::Ocean => &["ocean", "fluid"],
+            Section::Desert => &["desert", "retro"],
+            Section::Glass => &["glass", "fluid"],
+            Section::Retro => &["retro", "pixel"],
+            Section::Galaxy => &["galaxy", "aurora"],
+            Section::Dreamscape => &["fluid", "aurora", "galaxy"],
+            Section::NeonRain => &["cyber", "neon", "fluid"],
+            Section::Oriental => &["ink", "sakura", "festival"],
+            Section::Arcade => &["pixel", "retro", "neon"],
+            Section::Polar => &["aurora", "ocean", "galaxy"],
+            Section::Festive => &["festival", "moon", "neon"],
+            _ => &[],
         }
     }
 
@@ -207,10 +247,24 @@ fn wallhaven_search(kind: &str, query: &str, page: i64, size: (u32, u32)) -> Str
     format!("{WALLHAVEN}?q={q}&categories={kind}&purity=100&sorting=favorites&atleast={w}x{h}&ratios={shape}&page={page}")
 }
 
-/// The full list of a section's pictures, at least 5,000 for every one.
+/// A creative section leads with its own style but mixes in the others, so
+/// its 12,000 pictures are varied instead of one drawing recoloured.
+fn creative_id(section: Section, n: usize) -> String {
+    let mains = section.styles();
+    let main = if mains.is_empty() { "moon" } else { mains[n % mains.len()] };
+    let others: Vec<&str> = art::STYLES.iter().copied().filter(|s| !mains.contains(s)).collect();
+    let style = if n % 9 < 7 || others.is_empty() {
+        main
+    } else {
+        others[(n / 9 + section.name().len()) % others.len()]
+    };
+    format!("gen-{style}-{n}")
+}
+
+/// The full list of a section's pictures, 12,000 for every one.
 pub fn list(section: Section) -> Vec<Picture> {
-    if let Some(style) = section.art() {
-        return (0..art::COUNT).map(|n| Picture { id: format!("gen-{style}-{n}"), title: String::new() }).collect();
+    if !section.styles().is_empty() {
+        return (0..art::COUNT).map(|n| Picture { id: creative_id(section, n), title: String::new() }).collect();
     }
     catalog().get(section.name()).map(|ids| ids.iter().map(|id| Picture { id: id.clone(), title: String::new() }).collect()).unwrap_or_default()
 }

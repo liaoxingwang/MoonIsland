@@ -741,3 +741,16 @@ Pixel	픽셀
 Festival	축제
 Neon Glow	네온 야경
 Polar Aurora	오로라의 밤
+Sakura	벚꽃
+Cyber City	사이버 도시
+Deep Ocean	심해
+Dunes	사구
+Glass	유리
+Retro Pop	레트로 팝
+Galaxy	은하
+Dreamscape	꿈의 풍경
+Neon Rain	네온 비
+Oriental	동양
+Pixel Arcade	픽셀 아케이드
+Polar Light	극광
+Festive Nights	축제의 밤

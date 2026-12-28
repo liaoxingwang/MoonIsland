@@ -150,8 +150,8 @@ const HOLIDAYS: &[(u8, u8, &str, &str)] = &[
     (12, 25, "Christmas Day", "圣诞节"),
 ];
 
-/// The lunar and movable holidays of one year, computed once per year on
-/// the drawing thread: a month grid asks for them 42 times per frame.
+// The lunar and movable holidays of one year, computed once per year on
+// the drawing thread: a month grid asks for them 42 times per frame.
 thread_local! {
     static MOVABLE: std::cell::RefCell<std::collections::HashMap<i32, std::rc::Rc<Vec<(Day, &'static str, &'static str)>>>> =
         std::cell::RefCell::new(std::collections::HashMap::new());

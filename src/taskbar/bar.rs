@@ -206,6 +206,8 @@ pub struct BarScene {
     pub lang: Option<super::lang::LangLabel>,
     /// The Start button's colours.
     pub start_logo: StartLogo,
+    /// MoonIsland's own logo for the Start button and icon fallbacks.
+    pub logo: Option<ID2D1Bitmap1>,
     /// With the Start button (#40).
     pub start: bool,
     /// (percent, charging); `None` on a PC without a battery.
@@ -965,7 +967,13 @@ fn paint(p: &mut Painter, parts: &DockParts, body: RectF, scene: &BarScene, look
     let (lit, dark) = (rim_point(body, 0.0, 0.0, side), rim_point(body, look.radius, 0.0, side));
     p.fading_stroke(&rim_path(body, look.radius, hair / 2.0, side), hair, RIM, lit, dark);
     if has_room(parts.start) {
-        windows_logo(p, parts.start, logo_colours(scene.start_logo, scene.accent), look.zoom(parts.start));
+        if let Some(logo) = &scene.logo {
+            p.crisp_image(logo, centred(parts.start, LOGO * 1.15 * look.zoom(parts.start)));
+        } else if let Some(bmp) = p.bitmap_of(crate::brand::SIDE, crate::brand::SIDE, crate::brand::BYTES) {
+            p.crisp_image(&bmp, centred(parts.start, LOGO * 1.15 * look.zoom(parts.start)));
+        } else {
+            windows_logo(p, parts.start, logo_colours(scene.start_logo, scene.accent), look.zoom(parts.start));
+        }
     }
     if let Some(cell) = parts.search {
         p.icon(GLYPH_SEARCH, cell, SEARCH_ICON * look.zoom(cell), theme.text);
@@ -1056,16 +1064,9 @@ fn task(p: &mut Painter, cell: RectF, t: &TaskCell, accent: Rgba, look: &Look) {
         (_, Some(large)) if zoom >= ZOOM_MIN => p.scaled_image(large, icon),
         (Some(bmp), _) => p.crisp_image(bmp, icon),
         (None, _) => {
-            let badge = Rgba(accent.0, accent.1, accent.2, 0xDD);
-            p.round_rect(icon, icon.w * 0.24, badge);
-            let initial = t.label.chars().next().and_then(|c| c.to_uppercase().next()).unwrap_or('?');
-            p.text(&initial.to_string(), icon, &TextStyle {
-                size: icon.w * 0.52,
-                weight: 700,
-                color: Rgba(0xFF, 0xFF, 0xFF, 0xFF),
-                align: Align::Center,
-                ..TextStyle::default()
-            });
+            if let Some(bmp) = p.bitmap_of(crate::brand::SIDE, crate::brand::SIDE, crate::brand::BYTES) {
+                p.crisp_image(&bmp, icon);
+            }
         }
     }
     if let Some(n) = &t.badge {
@@ -1542,6 +1543,7 @@ mod tests {
                 mic: Some(Mic { muted: false, in_use: false }),
                 lang: Some(super::super::lang::LangLabel { lang: "ENG".into(), region: "IN".into() }),
                 start_logo: StartLogo::Accent,
+                logo: None,
                 start: true,
                 battery: Some((84, false)),
                 net: Some(Net::Wifi(Some(3))),

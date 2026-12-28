@@ -22,7 +22,7 @@ use crate::monitors;
 use crate::net::{self, Net};
 use crate::render::image::{decode_pixels, save_cut};
 use desk::Slot;
-use sources::{Picture, SECTIONS, Section, THUMB};
+use sources::{Picture, Section, THUMB};
 
 /// One job at a time changes the desktop or deletes files.
 static JOB: Mutex<()> = Mutex::new(());
@@ -502,6 +502,7 @@ fn put_up_todays(section: Section, size: (u32, u32)) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wallpaper::sources::SECTIONS;
 
     const FOLDER: &str = r"E:\App\data\wallpapers";
 

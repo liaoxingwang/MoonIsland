@@ -741,3 +741,16 @@ Pixel	Pixel
 Festival	Fête
 Neon Glow	Lueur néon
 Polar Aurora	Aurore polaire
+Sakura	Sakura
+Cyber City	Ville cyber
+Deep Ocean	Océan profond
+Dunes	Dunes
+Glass	Verre
+Retro Pop	Pop rétro
+Galaxy	Galaxie
+Dreamscape	Paysage de rêve
+Neon Rain	Pluie néon
+Oriental	Orient
+Pixel Arcade	Arcade pixel
+Polar Light	Lumière polaire
+Festive Nights	Nuits de fête

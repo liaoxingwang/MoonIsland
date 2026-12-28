@@ -773,6 +773,7 @@ impl Host {
             mic: self.mic_button(),
             lang: self.lang.clone(),
             start_logo: self.cfg.start_logo,
+            logo: crate::brand::logo(&self.dev, 32).ok(),
             start: self.cfg.start,
             battery: self.battery,
             net: self.cfg.network.then_some(self.net),
