@@ -1883,13 +1883,25 @@ impl App {
             TrayCommand::OpenSettings => self.open_settings(),
             TrayCommand::TogglePause => self.set_paused(!self.paused),
             TrayCommand::Restart => unsafe {
+                // "Set up" can replace the running exe: the old file is
+                // renamed aside and a new one takes its path. Restart by the
+                // app's real name in its own folder, never the renamed file.
+                let exe = std::env::current_exe().unwrap_or_default();
+                let dir = exe.parent().unwrap_or(&exe);
+                let target = dir.join("moonisland.exe");
                 // Release the single-instance mutex so the new copy can start.
                 let _ = CloseHandle(self.mutex);
                 self.mutex = HANDLE::default();
-                if let Ok(exe) = std::env::current_exe() {
-                    let _ = std::process::Command::new(exe).spawn();
+                match std::process::Command::new(&target).current_dir(dir).spawn() {
+                    Ok(_) => self.quit(),
+                    Err(e) => {
+                        log::debug(&format!("restart: couldn't start {}: {e}", target.display()));
+                        // Keep this one alive, with its mutex back.
+                        if let Ok(m) = windows::Win32::System::Threading::CreateMutexW(None, true, w!("Local\\MoonIsland.Personal.SingleInstance")) {
+                            self.mutex = m;
+                        }
+                    }
                 }
-                self.quit();
             },
             TrayCommand::Quit => self.quit(),
             TrayCommand::Update => self.install_update(),

@@ -223,6 +223,11 @@ pub fn register(dir: &Path, ask: bool) -> Outcome {
         log::debug(&format!("identity: package version={version:?} external={at:?} match={}", is_current(p, dir)));
     }
     if crate::store::STORE || found.iter().any(|p| is_current(p, dir)) {
+        // The package is already there, so asking again would only restart
+        // into the same permission screen forever. A portable copy or an exe
+        // replaced by hand still carries the setup's placeholder name and
+        // therefore has no identity: give it ours before the restart.
+        belong_here(dir);
         return Outcome::Done;
     }
     if !trusted() {
@@ -242,6 +247,45 @@ pub fn register(dir: &Path, ask: bool) -> Outcome {
             Outcome::Failed(e.message().to_string())
         }
     }
+}
+
+/// The package is registered, but the running exe may still name the
+/// placeholder package (a portable copy, or a file replaced by hand). Give
+/// it our name so the next start has the identity the package grants.
+/// Windows lets a running exe be renamed; the new file takes its path.
+fn belong_here(dir: &Path) {
+    if crate::store::STORE || crate::notifications::listener::has_package_identity() {
+        return;
+    }
+    // The installer calls `register` too; never rewrite the setup itself.
+    let Ok(exe) = std::env::current_exe() else { return };
+    if !exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case("moonisland.exe")) {
+        return;
+    }
+    if !same_folder(&exe.parent().unwrap_or(&exe).to_string_lossy(), &dir.to_string_lossy()) {
+        return;
+    }
+    let Ok(bytes) = std::fs::read(&exe) else { return };
+    let Ok(ours) = belonging(&bytes, true) else { return };
+    if ours == bytes {
+        return;
+    }
+    let stage = dir.join("moonisland.new");
+    let old = dir.join("moonisland.old");
+    if std::fs::write(&stage, &ours).is_err() {
+        return;
+    }
+    let _ = std::fs::remove_file(&old);
+    if std::fs::rename(&exe, &old).is_err() {
+        let _ = std::fs::remove_file(&stage);
+        return;
+    }
+    if std::fs::rename(&stage, &exe).is_err() {
+        let _ = std::fs::rename(&old, &exe);
+        let _ = std::fs::remove_file(&stage);
+        return;
+    }
+    log::debug("identity: gave the running exe its package name");
 }
 
 /// After an update: the package as the new version has it, if there is one.

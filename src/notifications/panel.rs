@@ -384,6 +384,12 @@ impl Panel for NotifPanel {
                 self.access = Access::NoIdentity;
                 true
             }
+            AppEvent::Identity(Outcome::Done) => {
+                // A restart is on its way. Should it never come, don't leave
+                // the panel stuck on "Setting up" with no button to press.
+                self.access = if has_package_identity() { Access::Waiting } else { Access::NoIdentity };
+                true
+            }
             AppEvent::Notifications(items) if ctx.cfg.notifications.enabled => {
                 self.access = Access::Allowed;
                 self.take_list(items, ctx);
