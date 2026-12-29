@@ -313,7 +313,6 @@ Notifications	सूचनाएँ
 Notifications aren't set up: {}. You can do it later in the Notifications tab.	सूचनाएँ सेट अप नहीं हैं: {}। आप इसे बाद में सूचनाएँ टैब में कर सकते हैं।
 Notifications couldn't be set up: {}	सूचनाएँ सेट अप नहीं की जा सकीं: {}
 Notifications in the island	आइलैंड में सूचनाएँ
-Notifications need your permission	सूचनाओं के लिए आपकी अनुमति चाहिए
 Notifications: not set up yet: see the Notifications tab	सूचनाएँ: अभी सेट अप नहीं: सूचनाएँ टैब देखें
 Notifications: set up	सूचनाएँ: सेट अप हैं
 Cyan	समुद्र
@@ -569,7 +568,6 @@ Windows Security	Windows सुरक्षा
 Windows Update	Windows अपडेट
 Windows accent colour	Windows का एक्सेंट रंग
 Windows asks for your permission once	Windows एक बार आपकी अनुमति माँगता है
-Windows asks once; MoonIsland then restarts	Windows एक बार पूछता है; फिर MoonIsland पुनः प्रारंभ होता है
 Windows behind don't show through; music colours still do	पीछे की विंडो नहीं झलकतीं; संगीत के रंग फिर भी दिखते हैं
 Windows can't read that picture	Windows वह चित्र नहीं पढ़ सकता
 Windows couldn't join {}	Windows {} से कनेक्ट नहीं हो सका

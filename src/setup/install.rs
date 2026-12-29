@@ -147,7 +147,7 @@ fn this_as(app: bool) -> Result<Vec<u8>, String> {
 }
 
 pub fn install(dir: &Path, notifications: bool) -> Result<Option<Outcome>, String> {
-    let program = this_as(true)?;
+    let program = this_as(false)?;
     let unfit = |e: io::Error| trf("It couldn't be put in that folder: {}", &[&e]);
     stage(&program, dir).map_err(unfit)?;
     quit_running()?;
@@ -167,14 +167,14 @@ pub fn install(dir: &Path, notifications: bool) -> Result<Option<Outcome>, Strin
     if let Err(e) = desktop_shortcut(dir) {
         log::debug(&format!("setup: no desktop shortcut: {e}"));
     }
-    // Start the app first. Notification identity needs a UAC prompt and an
-    // MSIX registration, which can take a long time on a fresh Windows:
-    // neither should hold up the first launch or leave the installer hanging.
+    // Start the app first. No package identity or UAC prompt is needed on
+    // Windows 11 to read notifications; register() only cleans up any sparse
+    // package left by an older install and never holds up the first launch.
     start(dir)?;
     if notifications {
         let dir = dir.to_path_buf();
         crate::net::spawn("setup-identity", move || {
-            let outcome = identity::register(&dir, true);
+            let outcome = identity::register(&dir, false);
             log::debug(&format!("setup: notification identity = {outcome:?}"));
         });
     }
@@ -187,7 +187,7 @@ pub fn update(dir: &Path) -> Result<(), String> {
     if !dir.join(EXE).is_file() {
         return Err(tr("there is no app to update").into());
     }
-    let done = this_as(true).and_then(|program| {
+    let done = this_as(false).and_then(|program| {
         stage(&program, dir).map_err(|e| e.to_string())?;
         quit_running()?;
         swap(dir).map_err(|e| e.to_string())?;

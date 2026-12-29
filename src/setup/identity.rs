@@ -204,57 +204,38 @@ fn add(dir: &Path) -> Result<()> {
     done
 }
 
-/// Gives the exe in `dir` its identity; it counts from its next start on.
-/// `ask`: an administrator may be asked for.
-pub fn register(dir: &Path, ask: bool) -> Outcome {
-    // Runs on a background installer thread: ensure WinRT activation has COM.
+/// Keeps the exe identity-free; returns `Done`.
+///
+/// A sparse package used to be registered so Windows would grant
+/// `UserNotificationListener` access. On Windows 11 an ordinary desktop app
+/// can read the notification centre directly, while a sparse package identity
+/// makes `GetNotificationsAsync` fail with `0x80040154` (class not registered)
+/// inside the notification broker. It also asked for an administrator once on
+/// install. Dropping it fixes notification reading and makes setup faster.
+pub fn register(dir: &Path, _ask: bool) -> Outcome {
     let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
-    // Sparse packages need Windows 10 2004 (19041). Older builds still run
-    // MoonIsland; notifications fall back to UI Automation there.
-    if !crate::system::sparse_package() {
-        log::debug(&format!("identity: sparse package unavailable on build {}", crate::system::build()));
-        return Outcome::Done;
-    }
-    let found = registered();
-    log::debug(&format!("identity: register dir={} ask={ask} packages={} trusted={}", dir.display(), found.len(), trusted()));
-    for p in &found {
-        let version = p.Id().and_then(|i| i.Version()).map(|v| (v.Major, v.Minor, v.Build, v.Revision));
-        let at = p.EffectiveExternalPath().map(|s| s.to_string_lossy());
-        log::debug(&format!("identity: package version={version:?} external={at:?} match={}", is_current(p, dir)));
-    }
-    if crate::store::STORE || found.iter().any(|p| is_current(p, dir)) {
-        // The package is already there, so asking again would only restart
-        // into the same permission screen forever. A portable copy or an exe
-        // replaced by hand still carries the setup's placeholder name and
-        // therefore has no identity: give it ours before the restart.
-        belong_here(dir);
-        return Outcome::Done;
-    }
-    if !trusted() {
-        match ask.then(|| as_admin(super::TRUST)) {
-            Some(Outcome::Done) => {}
-            Some(other) => return other,
-            None => return Outcome::Declined,
+    if !crate::store::STORE && crate::system::sparse_package() {
+        for p in registered() {
+            if let Ok(name) = p.Id().and_then(|i| i.FullName()) {
+                log::debug(&format!("identity: removing sparse package {name:?}"));
+                if let Ok(mgr) = PackageManager::new()
+                    && let Ok(op) = mgr.RemovePackageAsync(&name)
+                {
+                    let _ = op.join();
+                }
+            }
         }
     }
-    match add(dir) {
-        Ok(()) => {
-            log::debug("identity: sparse package registered");
-            Outcome::Done
-        }
-        Err(e) => {
-            log::error(&format!("identity: add failed: {e}"));
-            Outcome::Failed(e.message().to_string())
-        }
-    }
+    belong_here(dir);
+    Outcome::Done
 }
 
-/// The package is registered, but the running exe may still name the
-/// placeholder package (a portable copy, or a file replaced by hand). Give
-/// it our name so the next start has the identity the package grants.
+/// An exe installed before this change may still name the sparse package in
+/// its embedded manifest. Restore the identity-free placeholder so the next
+/// start can read notifications through `UserNotificationListener`.
 /// Windows lets a running exe be renamed; the new file takes its path.
 fn belong_here(dir: &Path) {
-    if crate::store::STORE || crate::notifications::listener::has_package_identity() {
+    if crate::store::STORE {
         return;
     }
     // The installer calls `register` too; never rewrite the setup itself.
@@ -266,7 +247,7 @@ fn belong_here(dir: &Path) {
         return;
     }
     let Ok(bytes) = std::fs::read(&exe) else { return };
-    let Ok(ours) = belonging(&bytes, true) else { return };
+    let Ok(ours) = belonging(&bytes, false) else { return };
     if ours == bytes {
         return;
     }
@@ -285,7 +266,7 @@ fn belong_here(dir: &Path) {
         let _ = std::fs::remove_file(&stage);
         return;
     }
-    log::debug("identity: gave the running exe its package name");
+    log::debug("identity: removed the sparse package name from the exe");
 }
 
 /// Takes it all back. The certificate stays if the administrator says No.

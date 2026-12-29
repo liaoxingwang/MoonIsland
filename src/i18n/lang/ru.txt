@@ -313,7 +313,6 @@ Notifications	Уведомления
 Notifications aren't set up: {}. You can do it later in the Notifications tab.	Уведомления не настроены: {}. Это можно сделать позже на вкладке «Уведомления».
 Notifications couldn't be set up: {}	Не удалось настроить уведомления: {}
 Notifications in the island	Уведомления на острове
-Notifications need your permission	Для уведомлений нужно ваше разрешение
 Notifications: not set up yet: see the Notifications tab	Уведомления: еще не настроены, см. вкладку «Уведомления»
 Notifications: set up	Уведомления: настроены
 Cyan	Океан
@@ -569,7 +568,6 @@ Windows Security	Безопасность Windows
 Windows Update	Центр обновления Windows
 Windows accent colour	Акцентный цвет Windows
 Windows asks for your permission once	Windows запросит разрешение один раз
-Windows asks once; MoonIsland then restarts	Windows спросит один раз, затем MoonIsland перезапустится
 Windows behind don't show through; music colours still do	Окна позади не просвечивают, а цвета музыки — да
 Windows can't read that picture	Windows не удается прочитать это изображение
 Windows couldn't join {}	Windows не удалось подключиться к {}

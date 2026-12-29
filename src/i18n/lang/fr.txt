@@ -313,7 +313,6 @@ Notifications	Notifications
 Notifications aren't set up: {}. You can do it later in the Notifications tab.	Notifications non configurées : {}. Vous pourrez le faire plus tard dans l'onglet Notifications.
 Notifications couldn't be set up: {}	Impossible de configurer les notifications : {}
 Notifications in the island	Notifications dans l'îlot
-Notifications need your permission	Les notifications nécessitent votre autorisation
 Notifications: not set up yet: see the Notifications tab	Notifications : pas encore configurées, voir l'onglet Notifications
 Notifications: set up	Notifications : configurées
 Cyan	Océan
@@ -569,7 +568,6 @@ Windows Security	Sécurité Windows
 Windows Update	Windows Update
 Windows accent colour	Couleur d'accentuation de Windows
 Windows asks for your permission once	Windows vous demande l'autorisation une seule fois
-Windows asks once; MoonIsland then restarts	Windows demande une fois ; MoonIsland redémarre ensuite
 Windows behind don't show through; music colours still do	Les fenêtres derrière ne transparaissent pas ; les couleurs de la musique, si
 Windows can't read that picture	Windows ne peut pas lire cette image
 Windows couldn't join {}	Windows n'a pas pu se connecter à {}

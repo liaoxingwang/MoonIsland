@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use windows::Win32::System::SystemInformation::GetTickCount64;
 
-use super::listener::{Listener, has_package_identity};
+use super::listener::Listener;
 use super::store::{NotifItem, NotifStore, is_muted, muted_with};
 use super::swipe::{Lift, Swipe};
 use crate::clipboard::panel::relative_time;
@@ -18,7 +18,6 @@ use crate::i18n::tr;
 use crate::layout::RectF;
 use crate::panels::{Ctx, Panel, PanelId, StripIndicator};
 use crate::popups::PopupKind;
-use crate::setup::identity::{self, Outcome};
 use crate::ui::hit::{Action, HitRegion};
 use crate::ui::painter::{Align, Painter, TextStyle};
 
@@ -148,14 +147,14 @@ pub struct NotifPanel {
 
 impl NotifPanel {
     pub fn new(ctx_tx: &crate::events::EventSender) -> Self {
-        let identity = has_package_identity();
-        if identity {
-            crate::ui::app_icons::start(ctx_tx.clone());
-        }
+        // Windows 11 lets an ordinary desktop app read the notification
+        // centre; a sparse package identity makes GetNotificationsAsync fail
+        // with 0x80040154 on some builds, so always listen without one.
+        crate::ui::app_icons::start(ctx_tx.clone());
         NotifPanel {
             store: NotifStore::default(),
-            access: if identity { Access::Waiting } else { Access::NoIdentity },
-            listener: identity.then(|| Listener::start(ctx_tx.clone())),
+            access: Access::Waiting,
+            listener: Some(Listener::start(ctx_tx.clone())),
             primed: false,
             unread: 0,
             is_open: false,
@@ -301,8 +300,8 @@ impl Panel for NotifPanel {
         // Only what this drawing shows can be pressed.
         self.cards.clear();
         match self.access {
-            Access::NoIdentity => {
-                self.draw_message(p, RectF { h: area.h - 40.0, ..area }, tr("Notifications need your permission"), tr("Windows asks once; MoonIsland then restarts"));
+            Access::NoIdentity | Access::Denied => {
+                self.draw_message(p, RectF { h: area.h - 40.0, ..area }, tr("Notification access is off"), tr("Allow it in Windows Settings › Privacy & security › Notifications"));
                 let accent = p.theme.accent;
                 let ink = Rgba(0x10, 0x10, 0x12, 0xFF);
                 let st = TextStyle { size: 12.5, weight: 700, color: ink, align: Align::Center, ..TextStyle::default() };
@@ -316,9 +315,6 @@ impl Panel for NotifPanel {
             }
             Access::SettingUp => {
                 return self.draw_message(p, area, tr("Setting up"), tr("Say Yes when Windows asks"));
-            }
-            Access::Denied => {
-                return self.draw_message(p, area, tr("Notification access is off"), tr("Allow it in Windows Settings › Privacy & security › Notifications"));
             }
             Access::Waiting | Access::Allowed => {}
         }
@@ -367,15 +363,9 @@ impl Panel for NotifPanel {
                 }
             }
             NotifAction::SetUp => {
-                self.access = Access::SettingUp;
-                let tx = ctx.tx.clone();
-                crate::log::debug("notifications: setup pressed");
-                crate::net::spawn("identity", move || {
-                    let exe = std::env::current_exe().unwrap_or_default();
-                    let dir = exe.parent().unwrap_or(&exe);
-                    crate::log::debug(&format!("notifications: identity exe={}", exe.display()));
-                    tx.send(AppEvent::Identity(identity::register(dir, true)));
-                });
+                self.access = Access::Waiting;
+                crate::log::debug("notifications: opening Windows notification settings");
+                crate::controls::system::open("ms-settings:privacy-notifications");
             }
             NotifAction::DismissAll => {
                 let armed = self.clear_armed.is_some_and(|t| tick_ms().saturating_sub(t) <= CLEAR_CONFIRM_MS);
@@ -399,14 +389,8 @@ impl Panel for NotifPanel {
                 self.access = if *ok { Access::Allowed } else { Access::Denied };
                 true
             }
-            AppEvent::Identity(how) if *how != Outcome::Done => {
-                self.access = Access::NoIdentity;
-                true
-            }
-            AppEvent::Identity(Outcome::Done) => {
-                // A restart is on its way. Should it never come, don't leave
-                // the panel stuck on "Setting up" with no button to press.
-                self.access = if has_package_identity() { Access::Waiting } else { Access::NoIdentity };
+            AppEvent::Identity(_) => {
+                self.access = Access::Waiting;
                 true
             }
             AppEvent::Notifications(items) if ctx.cfg.notifications.enabled => {

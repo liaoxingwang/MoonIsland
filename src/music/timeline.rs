@@ -19,31 +19,66 @@ pub fn timeline_stale(s: &MediaSnapshot, now_ms: u64) -> bool {
 /// extrapolating across the whole stale gap or freezing at "--:--".
 #[derive(Default)]
 pub struct PositionClock {
-    anchored: bool,
+    /// True while the local clock is following `anchor_pos` from `anchor_tick`.
+    running: bool,
     anchor_pos: u64,
     anchor_tick: u64,
+    /// The position last shown, kept while paused and across a collapse so
+    /// reopening the panel does not rewind to 0:00.
+    frozen: Option<u64>,
 }
 
 impl PositionClock {
     pub fn reset(&mut self) {
-        self.anchored = false;
+        self.running = false;
+        self.anchor_pos = 0;
+        self.anchor_tick = 0;
+        self.frozen = None;
     }
 
     pub fn position(&mut self, s: &MediaSnapshot, now_ms: u64) -> u64 {
-        if !timeline_stale(s, now_ms) {
-            self.anchored = false;
+        // Paused: keep the time we reached; the player often drops Position
+        // to 0 on pause, and collapsing the island must not rewind it either.
+        if !s.playing {
+            let at = if s.position_ms > 0 {
+                s.position_ms
+            } else if self.running {
+                let mut p = self.anchor_pos.saturating_add(now_ms.saturating_sub(self.anchor_tick));
+                if s.duration_ms > 0 {
+                    p = p.min(s.duration_ms);
+                }
+                p
+            } else {
+                self.frozen.unwrap_or(0)
+            };
+            self.running = false;
+            self.frozen = Some(at);
+            return at;
+        }
+        // Some players (NetEase Cloud Music) keep Position at 0 while playing
+        // and refresh LastUpdatedTime on every poll, so the timeline never
+        // looks stale yet there is nothing to extrapolate from. Run those on
+        // the local clock too instead of freezing at 0:00.
+        let zero_while_playing = s.position_ms == 0 && s.duration_ms > 0;
+        if !timeline_stale(s, now_ms) && !zero_while_playing {
+            self.running = false;
+            self.frozen = None;
             return estimate_position(s, now_ms);
         }
         // A new track (or a real seek back) resets the player's position.
-        if !self.anchored || s.position_ms.saturating_add(1_000) < self.anchor_pos {
-            self.anchored = true;
-            self.anchor_pos = s.position_ms;
+        let moved = self.running && s.position_ms > 0 && s.position_ms.saturating_add(1_000) < self.anchor_pos;
+        if !self.running || moved {
+            // A zero-reporting player resumes from where it was frozen, so a
+            // collapsed island does not start the song over at 0:00.
+            self.anchor_pos = if zero_while_playing { self.frozen.unwrap_or(0) } else { s.position_ms };
             self.anchor_tick = now_ms;
+            self.running = true;
         }
         let mut pos = self.anchor_pos.saturating_add(now_ms.saturating_sub(self.anchor_tick));
         if s.duration_ms > 0 {
             pos = pos.min(s.duration_ms);
         }
+        self.frozen = Some(pos);
         pos
     }
 }
@@ -228,6 +263,33 @@ mod tests {
         // Once the player refreshes its timeline, trust it again.
         let fresh = snap(true, 50_000, 200_000, 64_734_078, 1.0);
         assert_eq!(clock.position(&fresh, 64_744_078), 60_000);
+    }
+
+    #[test]
+    fn a_player_stuck_at_zero_still_advances() {
+        // Fresh timestamps but Position always 0: progress must still run.
+        let mut clock = PositionClock::default();
+        let first = snap(true, 0, 190_958, 64_474_078, 1.0);
+        assert_eq!(clock.position(&first, 64_474_078), 0);
+        assert_eq!(clock.position(&first, 64_479_078), 5_000);
+        assert_eq!(clock.position(&first, 64_484_078), 10_000);
+        // Paused: freezes where it reached and does not keep counting up.
+        let mut paused = first.clone();
+        paused.playing = false;
+        assert_eq!(clock.position(&paused, 64_489_078), 15_000);
+        assert_eq!(clock.position(&paused, 64_499_078), 15_000);
+        // Playing again resumes from the frozen time, not from 0:00.
+        assert_eq!(clock.position(&first, 64_504_078), 20_000);
+    }
+
+    #[test]
+    fn collapsing_the_panel_does_not_rewind_a_zero_player() {
+        // No draws happen while the island is collapsed for 30 s; the local
+        // clock keeps counting from the anchor instead of starting at 0:00.
+        let mut clock = PositionClock::default();
+        let s = snap(true, 0, 200_000, 1_000, 1.0);
+        assert_eq!(clock.position(&s, 60_000), 0);
+        assert_eq!(clock.position(&s, 90_000), 30_000);
     }
 
     #[test]

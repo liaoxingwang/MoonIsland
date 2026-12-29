@@ -313,7 +313,6 @@ Notifications	알림
 Notifications aren't set up: {}. You can do it later in the Notifications tab.	알림이 설정되지 않았습니다: {}. 나중에 알림 탭에서 설정할 수 있습니다.
 Notifications couldn't be set up: {}	알림을 설정할 수 없습니다: {}
 Notifications in the island	아일랜드 알림
-Notifications need your permission	알림을 표시하려면 권한이 필요합니다
 Notifications: not set up yet: see the Notifications tab	알림: 아직 설정되지 않음: 알림 탭을 확인하세요
 Notifications: set up	알림: 설정됨
 Cyan	바다
@@ -569,7 +568,6 @@ Windows Security	Windows 보안
 Windows Update	Windows 업데이트
 Windows accent colour	Windows 강조 색
 Windows asks for your permission once	Windows에서 권한을 한 번 요청합니다
-Windows asks once; MoonIsland then restarts	Windows에서 한 번 물은 후 MoonIsland가 다시 시작됩니다
 Windows behind don't show through; music colours still do	뒤의 창은 비치지 않지만 음악 색상은 계속 표시됩니다
 Windows can't read that picture	Windows에서 이 사진을 읽을 수 없습니다
 Windows couldn't join {}	Windows에서 {}에 연결할 수 없습니다

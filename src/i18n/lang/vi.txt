@@ -315,7 +315,6 @@ Notifications	Thông báo
 Notifications aren't set up: {}. You can do it later in the Notifications tab.	Thông báo chưa được thiết lập: {}. Bạn có thể làm sau trong tab Thông báo.
 Notifications couldn't be set up: {}	Không thể thiết lập thông báo: {}
 Notifications in the island	Thông báo trong island
-Notifications need your permission	Thông báo cần được bạn cho phép
 Notifications: not set up yet: see the Notifications tab	Thông báo: chưa thiết lập: xem tab Thông báo
 Notifications: set up	Thông báo: đã thiết lập
 Cyan	Đại dương
@@ -576,7 +575,6 @@ Windows Security	Bảo mật Windows
 Windows Update	Windows Update
 Windows accent colour	Màu nhấn của Windows
 Windows asks for your permission once	Windows chỉ xin phép bạn một lần
-Windows asks once; MoonIsland then restarts	Windows hỏi một lần; sau đó MoonIsland khởi động lại
 Windows behind don't show through; music colours still do	Ẩn các cửa sổ phía sau nhưng vẫn giữ màu theo nhạc
 Windows can't read that picture	Windows không đọc được ảnh đó
 Windows couldn't join {}	Windows không thể kết nối với {}

@@ -538,7 +538,8 @@ impl Panel for MusicPanel {
 
     fn on_close(&mut self, _ctx: &mut Ctx) {
         self.drag = None;
-        self.clock.reset();
+        // Keep the position clock: a player stuck at 0 must resume where it
+        // was when the island is reopened, not restart at 0:00.
     }
 
     fn draw(&mut self, p: &mut Painter, area: RectF, hits: &mut Vec<HitRegion>) {
@@ -551,7 +552,14 @@ impl Panel for MusicPanel {
             self.clock.reset();
         }
         let last = self.shown_pos.as_ref().filter(|(k, _)| *k == key).map(|(_, p)| *p);
-        let pos = steady_position(last, self.clock.position(&s, now), s.playing);
+        let clock_pos = self.clock.position(&s, now);
+        // Players that stop reporting Position often drop it to 0 on pause;
+        // keep the frozen time where it was instead of jumping back to 0:00.
+        let pos = if !s.playing && s.position_ms == 0 {
+            last.unwrap_or(clock_pos)
+        } else {
+            steady_position(last, clock_pos, s.playing)
+        };
         let lyric = self.lyric_pair(&s, pos);
         let note = lyric_note(self.lyrics_on, self.lines_for(&key));
         self.shown_pos = Some((key, pos));
