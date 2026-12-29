@@ -10,7 +10,7 @@ use windows::Win32::System::SystemInformation::GetTickCount64;
 
 use super::lyrics::{LyricLine, TrackQuery, current_line, fetch};
 use super::session::MusicService;
-use super::timeline::{estimate_position, steady_position, timeline_stale};
+use super::timeline::{PositionClock, estimate_position, steady_position};
 use super::{MediaSnapshot, MusicAction, empty};
 use crate::config::Rgba;
 use crate::controls::audio::{AppVolume, Audio};
@@ -250,19 +250,9 @@ fn draw_controls(
 
 /// The seek line: a wave for the played part (flat while paused), a pill
 /// thumb, and a plain track for the rest. `r.y` is the line's centre.
-fn draw_seek(p: &mut Painter, r: RectF, frac: f32, phase: Option<f32>, accent: Rgba, stale: bool) {
+fn draw_seek(p: &mut Painter, r: RectF, frac: f32, phase: Option<f32>, accent: Rgba) {
     let theme = p.theme.clone();
     let (x0, x1, y) = (r.x + 1.5, r.x + r.w - 1.5, r.y);
-    if stale {
-        // The player stopped refreshing its timeline: a flowing wave across
-        // the whole bar says "playing, position unknown" rather than faking
-        // a full bar and "-0:00".
-        let (amp, ph) = phase.map_or((0.0, 0.0), |ph| (WAVE_AMP, ph));
-        let pts = crate::ui::curves::wave_points(x0, x1, y, amp, WAVE_LEN, ph, 1.0);
-        let c = if phase.is_some() { accent } else { Rgba(accent.0, accent.1, accent.2, 0xA0) };
-        p.stroke(&pts, 3.0, c);
-        return;
-    }
     let thumb = x0 + (x1 - x0) * frac.clamp(0.0, 1.0);
     if thumb - 6.0 > x0 {
         let (amp, ph) = phase.map_or((0.0, 0.0), |ph| (WAVE_AMP, ph));
@@ -358,6 +348,8 @@ pub struct MusicPanel {
     pressed: Option<(MusicAction, u64)>,
     /// The position last shown, for the track it belongs to.
     shown_pos: Option<(TrackKey, u64)>,
+    /// Local clock for players whose media timeline stops refreshing.
+    clock: PositionClock,
     /// The volume row's level and mute: the player's own when its audio
     /// session is found (`volume_key` is then its exe path), else the
     /// speakers' master volume.
@@ -384,6 +376,7 @@ impl MusicPanel {
             lyrics_pending: None,
             pressed: None,
             shown_pos: None,
+            clock: PositionClock::default(),
             audio: None,
             volume: None,
             volume_key: None,
@@ -545,6 +538,7 @@ impl Panel for MusicPanel {
 
     fn on_close(&mut self, _ctx: &mut Ctx) {
         self.drag = None;
+        self.clock.reset();
     }
 
     fn draw(&mut self, p: &mut Painter, area: RectF, hits: &mut Vec<HitRegion>) {
@@ -553,8 +547,11 @@ impl Panel for MusicPanel {
         let accent = self.accent(theme.accent);
         let now = now_ms();
         let key = (s.title.clone(), s.artist.clone());
+        if self.shown_pos.as_ref().is_some_and(|(k, _)| *k != key) {
+            self.clock.reset();
+        }
         let last = self.shown_pos.as_ref().filter(|(k, _)| *k == key).map(|(_, p)| *p);
-        let pos = steady_position(last, estimate_position(&s, now), s.playing);
+        let pos = steady_position(last, self.clock.position(&s, now), s.playing);
         let lyric = self.lyric_pair(&s, pos);
         let note = lyric_note(self.lyrics_on, self.lines_for(&key));
         self.shown_pos = Some((key, pos));
@@ -569,34 +566,25 @@ impl Panel for MusicPanel {
         self.draw_volume(p, ctl, accent, hits);
 
         let duration = s.duration_ms;
-        let stale = timeline_stale(&s, now);
-        let frac = if stale {
-            0.0
-        } else {
-            match (self.drag, duration) {
-                (Some(f), _) => f,
-                (None, 0) => 0.0,
-                (None, d) => pos as f32 / d as f32,
-            }
+        let frac = match (self.drag, duration) {
+            (Some(f), _) => f,
+            (None, 0) => 0.0,
+            (None, d) => pos as f32 / d as f32,
         };
         let seek_y = art.y + ART + SEEK_GAP;
-        draw_seek(p, RectF { x: area.x, y: seek_y, w: area.w, h: 0.0 }, frac, phase, accent, stale);
-        if duration > 0 && !stale {
+        draw_seek(p, RectF { x: area.x, y: seek_y, w: area.w, h: 0.0 }, frac, phase, accent);
+        if duration > 0 {
             hits.push(HitRegion {
                 rect: RectF { x: area.x, y: seek_y - 12.0, w: area.w, h: 24.0 },
                 action: Action::Music(MusicAction::Seek(0.0)),
                 drag: true,
             });
         }
-        let shown_ms = if stale {
-            s.position_ms.min(duration)
-        } else {
-            (frac.clamp(0.0, 1.0) as f64 * duration as f64) as u64
-        };
+        let shown_ms = (frac.clamp(0.0, 1.0) as f64 * duration as f64) as u64;
         let times = RectF { x: area.x, y: seek_y + 9.0, w: area.w, h: 18.0 };
         let mono = TextStyle { size: 12.5, weight: 600, color: theme.subtext, mono: true, ..TextStyle::default() };
         p.text(&fmt_time(shown_ms), times, &mono);
-        let rem = if stale { "--:--".to_string() } else { format!("-{}", fmt_time(left_ms(duration, shown_ms))) };
+        let rem = format!("-{}", fmt_time(left_ms(duration, shown_ms)));
         p.text(&rem, times, &TextStyle { align: Align::Right, ..mono });
 
         if let Some((cur, next)) = lyric {
@@ -622,6 +610,9 @@ impl Panel for MusicPanel {
             }
             Action::Music(m) => {
                 self.drag = None;
+                if !matches!(m, MusicAction::PlayPause) {
+                    self.clock.reset();
+                }
                 self.svc.act(*m);
                 self.apply_local(*m);
                 true

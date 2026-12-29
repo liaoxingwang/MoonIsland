@@ -12,6 +12,42 @@ pub fn timeline_stale(s: &MediaSnapshot, now_ms: u64) -> bool {
     s.playing && now_ms.saturating_sub(s.updated_at_ms) > STALE_TIMELINE_MS
 }
 
+/// Progress clock for players that report a position but stop refreshing
+/// `LastUpdatedTime` (NetEase Cloud Music resets `Position` on a new track
+/// without updating the timestamp). Once a stale timeline is seen, anchor to
+/// that observed position and advance from the local clock instead of either
+/// extrapolating across the whole stale gap or freezing at "--:--".
+#[derive(Default)]
+pub struct PositionClock {
+    anchored: bool,
+    anchor_pos: u64,
+    anchor_tick: u64,
+}
+
+impl PositionClock {
+    pub fn reset(&mut self) {
+        self.anchored = false;
+    }
+
+    pub fn position(&mut self, s: &MediaSnapshot, now_ms: u64) -> u64 {
+        if !timeline_stale(s, now_ms) {
+            self.anchored = false;
+            return estimate_position(s, now_ms);
+        }
+        // A new track (or a real seek back) resets the player's position.
+        if !self.anchored || s.position_ms.saturating_add(1_000) < self.anchor_pos {
+            self.anchored = true;
+            self.anchor_pos = s.position_ms;
+            self.anchor_tick = now_ms;
+        }
+        let mut pos = self.anchor_pos.saturating_add(now_ms.saturating_sub(self.anchor_tick));
+        if s.duration_ms > 0 {
+            pos = pos.min(s.duration_ms);
+        }
+        pos
+    }
+}
+
 /// One media session as seen by the picker.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SessionState {
@@ -172,6 +208,26 @@ mod tests {
         assert!(timeline_stale(&s, 64_474_078));
         assert_eq!(estimate_position(&s, 64_474_078), 29_255);
         assert!(!timeline_stale(&s, 62_094_996));
+    }
+
+    #[test]
+    fn a_stale_player_advances_from_the_position_we_saw() {
+        // NetEase resets Position to 0 on a new track but leaves
+        // LastUpdatedTime old: progress should run from 0:00, not "--:--"
+        // and not jump to the end.
+        let mut clock = PositionClock::default();
+        let s = snap(true, 0, 249_915, 62_084_996, 1.0);
+        assert_eq!(clock.position(&s, 64_474_078), 0);
+        assert_eq!(clock.position(&s, 64_484_078), 10_000);
+        assert_eq!(clock.position(&s, 64_724_078), 249_915);
+        // A new track resets the reported position to 0: re-anchor.
+        clock.reset();
+        let next = snap(true, 0, 200_000, 62_084_996, 1.0);
+        assert_eq!(clock.position(&next, 64_724_078), 0);
+        assert_eq!(clock.position(&next, 64_734_078), 10_000);
+        // Once the player refreshes its timeline, trust it again.
+        let fresh = snap(true, 50_000, 200_000, 64_734_078, 1.0);
+        assert_eq!(clock.position(&fresh, 64_744_078), 60_000);
     }
 
     #[test]

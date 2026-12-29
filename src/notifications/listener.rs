@@ -19,7 +19,12 @@ use crate::events::{AppEvent, EventSender};
 use crate::log;
 
 /// Fallback poll period when Windows won't send change events to this app.
-const POLL_MS: u64 = 3000;
+const POLL_MS: u64 = 1500;
+/// UIA poll period: a toast only stays on screen for a few seconds, so the
+/// fallback has to look even while the island is closed.
+const UIA_POLL_MS: u64 = 1200;
+/// How many UIA-seen notifications to keep in the panel.
+const UIA_KEEP: usize = 50;
 /// 100 ns ticks between 1601-01-01 and 1970-01-01.
 const EPOCH_DIFF_TICKS: i64 = 116_444_736_000_000_000;
 
@@ -144,16 +149,18 @@ fn run(tx: &EventSender, rx: &Receiver<Cmd>, refresh: Sender<Cmd>) -> windows::c
     Ok(())
 }
 
-/// Keeps the UI's list up to date until the handle is dropped.
+/// Keeps the UI's list up to date until the handle is dropped. Polling runs
+/// even with the island closed: notifications arrive while it is collapsed,
+/// and a toast is gone within seconds.
 fn serve(l: &UserNotificationListener, tx: &EventSender, rx: &Receiver<Cmd>, events: bool) {
     log::debug(&format!("notifications: change events {}", if events { "on" } else { "off, polling" }));
-    let mut active = true;
     let mut last = 0u64;
+    let mut history: Vec<NotifItem> = Vec::new();
     // When the notification broker cannot unmarshal its WinRT interface
     // (0x80040154), stop retrying it on every tick: UIA is the working path.
     let mut broken = false;
-    let mut send = |l: &UserNotificationListener| {
-        let items = if broken {
+    let mut send = |l: &UserNotificationListener, history: &mut Vec<NotifItem>, broken: &mut bool| {
+        let current = if *broken {
             read_toasts_uia()
         } else {
             match read_all(l) {
@@ -161,61 +168,82 @@ fn serve(l: &UserNotificationListener, tx: &EventSender, rx: &Receiver<Cmd>, eve
                 Err(e) => {
                     log::debug(&format!("notifications read failed, using UI Automation: {e}"));
                     if e.code().0 == 0x8004_0154u32 as i32 {
-                        broken = true;
+                        *broken = true;
                     }
                     read_toasts_uia()
                 }
             }
         };
-        let h = digest(&items);
+        if *broken {
+            merge_uia(history, current);
+        } else {
+            *history = current;
+        }
+        let h = digest(history);
         if h != last {
             last = h;
-            tx.send(AppEvent::Notifications(items));
+            tx.send(AppEvent::Notifications(history.clone()));
         }
     };
-    send(l);
-    while let Some(cmd) = next(rx, (active && !events).then_some(Duration::from_millis(POLL_MS))) {
+    send(l, &mut history, &mut broken);
+    let poll = Duration::from_millis(if events { UIA_POLL_MS } else { POLL_MS });
+    while let Some(cmd) = next(rx, Some(poll)) {
         match cmd {
-            Cmd::Active(on) => {
-                active = on;
-                if !on {
-                    continue;
-                }
-            }
+            Cmd::Active(_) | Cmd::Refresh | Cmd::Stop => {}
             Cmd::Dismiss(id) => {
-                if let Err(e) = l.RemoveNotification(id) {
+                if broken {
+                    history.retain(|i| i.id != id);
+                } else if let Err(e) = l.RemoveNotification(id) {
                     log::debug(&format!("dismiss failed: {e}"));
                 }
             }
             Cmd::DismissAll => {
-                if let Err(e) = l.ClearNotifications() {
+                if broken {
+                    history.clear();
+                } else if let Err(e) = l.ClearNotifications() {
                     log::debug(&format!("dismiss all failed: {e}"));
                 }
             }
-            Cmd::Refresh | Cmd::Stop => {}
         }
-        send(l);
+        send(l, &mut history, &mut broken);
     }
 }
 
 /// Notifications without a package identity (Windows 10 1809–1909, or when
 /// the notification broker refuses access): read visible toasts periodically.
 fn serve_uia(tx: &EventSender, rx: &Receiver<Cmd>) {
-    let mut active = true;
     let mut last = 0u64;
-    while let Some(cmd) = next(rx, active.then_some(Duration::from_millis(2000))) {
-        if let Cmd::Active(on) = cmd {
-            active = on;
+    let mut history: Vec<NotifItem> = Vec::new();
+    while let Some(cmd) = next(rx, Some(Duration::from_millis(UIA_POLL_MS))) {
+        match cmd {
+            Cmd::Dismiss(id) => history.retain(|i| i.id != id),
+            Cmd::DismissAll => history.clear(),
+            Cmd::Active(_) | Cmd::Refresh | Cmd::Stop => {}
         }
-        if !active {
-            continue;
-        }
-        let items = read_toasts_uia();
-        let h = digest(&items);
+        merge_uia(&mut history, read_toasts_uia());
+        let h = digest(&history);
         if h != last {
             last = h;
-            tx.send(AppEvent::Notifications(items));
+            tx.send(AppEvent::Notifications(history.clone()));
         }
+    }
+}
+
+/// A toast disappears after a few seconds; keep what we saw so the panel does
+/// not empty out the moment the toast fades away.
+fn merge_uia(history: &mut Vec<NotifItem>, current: Vec<NotifItem>) {
+    for n in current {
+        if let Some(old) = history.iter_mut().find(|i| i.id == n.id) {
+            old.app = n.app;
+            old.title = n.title;
+            old.body = n.body;
+            old.at_ms = old.at_ms.max(n.at_ms);
+        } else {
+            history.insert(0, n);
+        }
+    }
+    if history.len() > UIA_KEEP {
+        history.truncate(UIA_KEEP);
     }
 }
 
@@ -294,12 +322,25 @@ fn read_toasts_uia() -> Vec<NotifItem> {
             let title = String::from_utf16_lossy(&title[..tl as usize]);
             let toast = title.contains("新通知") || title.contains("New notification")
                 || title.contains("通知") || title.contains("Notification")
-                || class.contains("Toast");
-            if IsWindowVisible(hwnd).as_bool() && toast && title != "Windows 输入体验" {
+                || class.contains("Toast")
+                || (class == "Windows.UI.Core.CoreWindow" && !title.is_empty());
+            let system_window = title.contains("输入体验") || title.contains("Shell Experience")
+                || title.contains("Text Input");
+            if IsWindowVisible(hwnd).as_bool() && toast && !system_window {
                 out.push(hwnd);
             }
         }
         BOOL(1)
+    }
+
+    let mut windows: Vec<HWND> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(collect), LPARAM(&mut windows as *mut _ as isize));
+    }
+    // Nothing on screen: skip the COM automation object entirely. This keeps
+    // the always-on background poll nearly free.
+    if windows.is_empty() {
+        return Vec::new();
     }
 
     // Reuse the COM automation object across polls: creating it every few
@@ -318,10 +359,6 @@ fn read_toasts_uia() -> Vec<NotifItem> {
         slot.borrow().as_ref().map(|(u, c)| (u.clone(), c.clone()))
     });
     let Some((uia, true_condition)) = cached else { return Vec::new() };
-    let mut windows: Vec<HWND> = Vec::new();
-    unsafe {
-        let _ = EnumWindows(Some(collect), LPARAM(&mut windows as *mut _ as isize));
-    }
     let now = crate::clipboard::panel::now_unix_ms() as i64;
     let mut out = Vec::new();
     for hwnd in windows {
@@ -335,7 +372,7 @@ fn read_toasts_uia() -> Vec<NotifItem> {
             let s = name.display().to_string();
             let s = s.trim().to_string();
             if s.is_empty() || s.len() > 300 { continue; }
-            if matches!(s.as_str(), "关闭" | "Close" | "打开" | "Open" | "清除" | "Clear" | "Dismiss" | "忽略" | "Ignore") { continue; }
+            if matches!(s.as_str(), "关闭" | "Close" | "打开" | "Open" | "清除" | "Clear" | "清除全部" | "Clear all" | "Dismiss" | "忽略" | "Ignore" | "通知中心" | "Notification Center" | "没有新通知" | "No new notifications") { continue; }
             if lines.iter().any(|x| x == &s) { continue; }
             lines.push(s);
         }
@@ -393,5 +430,29 @@ mod tests {
         let l = ["  Anna ".to_string(), "".into(), "Lunch?".into(), "At 1".into()];
         assert_eq!(split_text(&l), ("Anna".into(), "Lunch?\nAt 1".into()));
         assert_eq!(split_text(&[]), (String::new(), String::new()));
+    }
+
+    #[test]
+    fn uia_history_keeps_toasts_after_they_fade() {
+        let item = |id: u32, title: &str| NotifItem {
+            id, aumid: "uia-toast".into(), app: "微信".into(),
+            title: title.into(), body: String::new(), at_ms: 1000,
+        };
+        let mut history = Vec::new();
+        merge_uia(&mut history, vec![item(1, "Hello")]);
+        assert_eq!(history.len(), 1);
+        // The toast is gone, but the panel keeps what it saw.
+        merge_uia(&mut history, Vec::new());
+        assert_eq!(history.len(), 1);
+        // Seeing the same toast again does not duplicate it.
+        merge_uia(&mut history, vec![item(1, "Hello")]);
+        assert_eq!(history.len(), 1);
+        merge_uia(&mut history, vec![item(2, "Second")]);
+        assert_eq!(history.len(), 2);
+        // Bounded so a long run cannot grow forever.
+        for i in 3..(UIA_KEEP as u32 + 10) {
+            merge_uia(&mut history, vec![item(i, "x")]);
+        }
+        assert_eq!(history.len(), UIA_KEEP);
     }
 }
