@@ -32,7 +32,7 @@ const CERTIFICATE: &[u8] = include_bytes!("../../package/moonisland.cer");
 /// As in package\content\AppxManifest.xml.
 const NAME: &str = "MoonIsland.Personal";
 const PUBLISHER: &str = "CN=MoonIsland Dev";
-const VERSION: (u16, u16, u16, u16) = (1, 0, 2, 0);
+const VERSION: (u16, u16, u16, u16) = (1, 0, 3, 0);
 /// Part of the certificate's subject.
 const SUBJECT: PCWSTR = w!("MoonIsland Dev");
 
@@ -286,13 +286,6 @@ fn belong_here(dir: &Path) {
         return;
     }
     log::debug("identity: gave the running exe its package name");
-}
-
-/// After an update: the package as the new version has it, if there is one.
-pub fn refresh(dir: &Path) {
-    if !registered().is_empty() {
-        register(dir, false);
-    }
 }
 
 /// Takes it all back. The certificate stays if the administrator says No.

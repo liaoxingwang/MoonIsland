@@ -14,17 +14,60 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{w, PCWSTR};
 
+include!("icon_assets.rs");
+
 /// Icon resource 1, as compiled from `res/moonisland.ico` by `res/app.rc`.
 const RESOURCE: PCWSTR = PCWSTR(1 as *const u16);
 
-/// An explicit application identity. Explorer keys its taskbar icon cache on
-/// the executable path; an older install can leave a grey placeholder for that
-/// path forever. An explicit id makes the taskbar resolve the button as our
-/// app and read the icon from the window (see `set`) instead of that stale
-/// per-path entry. Must run before the first window is created.
+/// The manifest logos of the sparse package. Windows resolves them from the
+/// external location (the folder the exe runs in), not from the package copy.
+const LOGO: &[u8] = include_bytes!("../../package/content/Assets/logo.png");
+/// The plain form of the taskbar logo: opaque square, so even a packaged icon
+/// drawn on an accent-coloured plate cannot show a blue frame through its
+/// corners. The qualified forms in `TASKBAR_ASSETS` are the rounded, unplated
+/// ones Windows picks when the installed package knows about them.
+const LOGO44: &[u8] = include_bytes!("../../res/taskbar-logo.png");
+
+/// An explicit application identity for copies without package identity.
+/// Explorer keys its taskbar icon cache on the executable path; an older
+/// install can leave a grey placeholder for that path forever. Must run before
+/// the first window is created. A packaged app takes its identity (and its
+/// icon) from the registered package instead.
 pub fn identify() {
+    ensure_assets();
+    if crate::notifications::listener::has_package_identity() {
+        return;
+    }
     unsafe {
         let _ = SetCurrentProcessExplicitAppUserModelID(w!("MoonIsland.Desktop"));
+    }
+}
+
+/// Puts the package's logo files next to the exe, where Windows looks for a
+/// sparse package's icons. Without them an installed app shows the native
+/// taskbar's grey placeholder; versions before this one never copied them.
+/// The qualified sizes are what make the taskbar draw the rounded moon
+/// without the accent plate behind it.
+fn ensure_assets() {
+    let Ok(exe) = std::env::current_exe() else { return };
+    let Some(dir) = exe.parent() else { return };
+    let assets = dir.join("Assets");
+    let mut files: Vec<(&str, &[u8])> = vec![("logo.png", LOGO), ("logo44.png", LOGO44)];
+    files.extend_from_slice(TASKBAR_ASSETS);
+    for (name, bytes) in files {
+        let path = assets.join(name);
+        if std::fs::read(&path).ok().as_deref() == Some(bytes) {
+            continue;
+        }
+        let _ = std::fs::create_dir_all(&assets);
+        if let Ok(md) = std::fs::metadata(&path) {
+            let mut perms = md.permissions();
+            if perms.readonly() {
+                perms.set_readonly(false);
+                let _ = std::fs::set_permissions(&path, perms);
+            }
+        }
+        let _ = std::fs::write(&path, bytes);
     }
 }
 

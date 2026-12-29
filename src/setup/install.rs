@@ -195,7 +195,10 @@ pub fn update(dir: &Path) -> Result<(), String> {
         if installed().is_some_and(|d| d == dir) {
             let _ = list(dir, program.len()).inspect_err(|e| log::debug(&format!("setup: {e}")));
         }
-        identity::refresh(dir);
+        // The setup has no package identity, so replacing the old package
+        // here cannot end this process. A new package brings a new
+        // certificate, which Windows asks about once.
+        identity::register(dir, true);
         Ok(())
     });
     start(dir)?;
