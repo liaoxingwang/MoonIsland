@@ -2,6 +2,16 @@
 
 use super::MediaSnapshot;
 
+/// A player that has not refreshed its timeline in this long is no longer
+/// reporting a trustworthy position. Extrapolating a stale position by
+/// wall-clock time can push the bar to the very end and show "-0:00" while
+/// the song is still playing (NetEase Cloud Music does exactly this).
+pub const STALE_TIMELINE_MS: u64 = 15_000;
+
+pub fn timeline_stale(s: &MediaSnapshot, now_ms: u64) -> bool {
+    s.playing && now_ms.saturating_sub(s.updated_at_ms) > STALE_TIMELINE_MS
+}
+
 /// One media session as seen by the picker.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SessionState {
@@ -16,7 +26,7 @@ pub struct SessionState {
 /// last reported position.
 pub fn estimate_position(s: &MediaSnapshot, now_ms: u64) -> u64 {
     let mut pos = s.position_ms;
-    if s.playing && s.rate.is_finite() && s.rate > 0.0 {
+    if s.playing && !timeline_stale(s, now_ms) && s.rate.is_finite() && s.rate > 0.0 {
         let elapsed = now_ms.saturating_sub(s.updated_at_ms) as f64;
         pos = pos.saturating_add((elapsed * s.rate) as u64);
     }
@@ -151,7 +161,17 @@ mod tests {
 
     #[test]
     fn position_clamps_to_duration() {
-        assert_eq!(estimate_position(&snap(true, 190_000, 200_000, 0, 1.0), 60_000), 200_000);
+        assert_eq!(estimate_position(&snap(true, 190_000, 200_000, 0, 1.0), 10_000), 200_000);
+    }
+
+    #[test]
+    fn a_stale_timeline_is_not_extrapolated_to_the_end() {
+        // A player reporting 29 s of a 4:09 track and then going silent for
+        // 40 minutes must not show the bar full and "-0:00".
+        let s = snap(true, 29_255, 249_915, 62_084_996, 1.0);
+        assert!(timeline_stale(&s, 64_474_078));
+        assert_eq!(estimate_position(&s, 64_474_078), 29_255);
+        assert!(!timeline_stale(&s, 62_094_996));
     }
 
     #[test]
