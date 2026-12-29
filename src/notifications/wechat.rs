@@ -294,6 +294,9 @@ fn tidy(s: &str) -> String {
     let mut out = String::new();
     for (i, &c) in chars.iter().enumerate() {
         if c.is_whitespace() {
+            if out.ends_with(' ') {
+                continue;
+            }
             let prev = out.chars().last();
             let next = chars[i + 1..].iter().find(|c| !c.is_whitespace()).copied();
             if let (Some(p), Some(n)) = (prev, next)
@@ -319,8 +322,8 @@ pub fn split_message(raw: &[String]) -> Option<(String, String)> {
     if NOT_A_MESSAGE.iter().any(|w| joined.contains(w)) {
         return None;
     }
-    // 只有一个字符的碎片 (头像旁边的角标数字之类) 不算一行。
-    lines.retain(|l| l.chars().count() >= 2);
+    // 只有数字/符号的单个字符 (头像旁边的角标) 不算一行; 单个汉字 ("急", "嗯") 是消息本身。
+    lines.retain(|l| l.chars().count() >= 2 || !l.is_ascii());
     if lines.is_empty() {
         return None;
     }
@@ -334,7 +337,8 @@ pub fn split_message(raw: &[String]) -> Option<(String, String)> {
             _ => (first, String::new()),
         }
     } else {
-        (first, rest.join("\n"))
+        // 换行折行的消息拼回一行, 面板只画正文的第一行。
+        (first, rest.join(" "))
     };
     if title.chars().count() + body.chars().count() < 2 {
         return None;
@@ -361,7 +365,10 @@ mod tests {
         let lines: Vec<String> = ["张三", "晚上一起吃饭吗"].iter().map(|s| s.to_string()).collect();
         assert_eq!(split_message(&lines), Some(("张三".into(), "晚上一起吃饭吗".into())));
         let lines: Vec<String> = ["张三", "在吗", "急"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(split_message(&lines), Some(("张三".into(), "在吗\n急".into())));
+        assert_eq!(split_message(&lines), Some(("张三".into(), "在吗 急".into())));
+        // 角标数字是碎片, 单个汉字是消息。
+        let lines: Vec<String> = ["张三", "3", "好"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(split_message(&lines), Some(("张三".into(), "好".into())));
     }
 
     #[test]

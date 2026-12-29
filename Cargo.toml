@@ -1,6 +1,6 @@
 [package]
 name = "moonisland"
-version = "1.0.2"
+version = "1.0.3"
 authors = ["liaoxingwang"]
 description = "月亮岛 (MoonIsland) — an aurora-glass Dynamic Island and dock for Windows 11"
 license = "MIT"
