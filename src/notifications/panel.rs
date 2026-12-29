@@ -192,9 +192,13 @@ impl NotifPanel {
     /// as in Windows' notification centre (#73).
     fn open(&mut self, id: u32) {
         if let Some(i) = self.store.items.iter().find(|i| i.id == id) {
-            // Checked and opened as a shell item, never as an
-            // explorer.exe command line.
-            if !i.aumid.is_empty() {
+            let b = i.aumid.as_bytes();
+            let exe = b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\';
+            if exe {
+                // WeChat popups are read from its own window: they carry the
+                // program's path, which starts (or focuses) it directly.
+                crate::controls::system::open(&i.aumid);
+            } else if !i.aumid.is_empty() {
                 crate::taskbar::pins::launch_app(&i.aumid);
             }
         }
