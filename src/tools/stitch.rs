@@ -63,7 +63,10 @@ impl Stitcher {
         if prev_h == height && frames_match(prev, frame) {
             return Step::Still;
         }
-        let Some(skip) = overlap(prev, prev_h, frame, height, self.w) else { return Step::Lost };
+        // 先按行键精确找接缝; 页面重绘后抗锯齿略有不同时, 再用块均值放宽一次。
+        let Some(skip) = overlap(prev, prev_h, frame, height, self.w).or_else(|| overlap_fuzzy(prev, prev_h, frame, height, self.w)) else {
+            return Step::Lost;
+        };
         if skip == 0 {
             return Step::Still;
         }
@@ -199,6 +202,90 @@ fn overlap(prev: &[u8], prev_h: usize, frame: &[u8], frame_h: usize, w: usize) -
     Some(skip)
 }
 
+/// A row averaged into blocks of columns: robust to the subpixel
+/// anti-aliasing differences a redraw after scrolling brings.
+const BLOCKS: usize = 24;
+
+fn row_blocks(row: &[u8], w: usize) -> [u8; BLOCKS * 3] {
+    let mut out = [0u8; BLOCKS * 3];
+    let w = w.max(1);
+    for b in 0..BLOCKS {
+        let x0 = b * w / BLOCKS;
+        let x1 = (((b + 1) * w / BLOCKS).max(x0 + 1)).min(w);
+        let (mut r, mut g, mut bl, mut n) = (0u32, 0u32, 0u32, 0u32);
+        for x in x0..x1 {
+            let p = &row[x * 4..x * 4 + 3];
+            r += u32::from(p[0]);
+            g += u32::from(p[1]);
+            bl += u32::from(p[2]);
+            n += 1;
+        }
+        let n = n.max(1);
+        out[b * 3] = (r / n) as u8;
+        out[b * 3 + 1] = (g / n) as u8;
+        out[b * 3 + 2] = (bl / n) as u8;
+    }
+    out
+}
+
+/// Two rows are the same picture: most blocks within a few shades. Text
+/// redrawn at a subpixel offset shifts block means by a little, not a lot.
+fn blocks_alike(a: &[u8; BLOCKS * 3], b: &[u8; BLOCKS * 3]) -> bool {
+    let mut bad = 0usize;
+    for i in 0..BLOCKS {
+        let (p, q) = (&a[i * 3..i * 3 + 3], &b[i * 3..i * 3 + 3]);
+        if (0..3).any(|k| p[k].abs_diff(q[k]) > 12) {
+            bad += 1;
+            if bad * 10 > BLOCKS * 3 {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// The second chance at `overlap`: block averages instead of exact row
+/// keys, so a frame redrawn with slightly different anti-aliasing (a
+/// fractional-DPI scroll, a fresh paint) still finds its seam.
+fn overlap_fuzzy(prev: &[u8], prev_h: usize, frame: &[u8], frame_h: usize, w: usize) -> Option<usize> {
+    if frame_h <= LEAST_OVERLAP_ROWS + 1 || prev_h < frame_h {
+        return None;
+    }
+    let row = w * 4;
+    let cur: Vec<[u8; BLOCKS * 3]> = (0..frame_h).map(|y| row_blocks(&frame[y * row..(y + 1) * row], w)).collect();
+    let before: Vec<[u8; BLOCKS * 3]> = (0..prev_h).map(|y| row_blocks(&prev[y * row..(y + 1) * row], w)).collect();
+    let fixed: Vec<bool> = (0..frame_h).map(|y| frame[y * row..(y + 1) * row] == prev[y * row..(y + 1) * row]).collect();
+    let mut best: Option<(usize, usize, usize)> = None;
+    for skip in 1..=frame_h - LEAST_OVERLAP_ROWS {
+        let shared = frame_h - skip;
+        if shared + skip > prev_h {
+            continue;
+        }
+        let mut same = 0usize;
+        let mut compared = 0usize;
+        for i in 0..shared {
+            if fixed[i] {
+                continue;
+            }
+            compared += 1;
+            if blocks_alike(&cur[i], &before[i + skip]) {
+                same += 1;
+            }
+        }
+        if compared < LEAST_OVERLAP_ROWS || same * 20 < compared * 17 {
+            continue;
+        }
+        let better = match best {
+            None => true,
+            Some((_, s, c)) => same * c > s * compared || (same * c == s * compared && compared > c),
+        };
+        if better {
+            best = Some((skip, same, compared));
+        }
+    }
+    best.map(|(skip, _, _)| skip)
+}
+
 /// The same picture within a few shades (scrolling captions come and go,
 /// and subpixel text is drawn a little differently after a scroll).
 fn rows_agree(a: &[u8], b: &[u8]) -> bool {
@@ -318,6 +405,28 @@ mod tests {
         second[3] ^= 0xFF;
         assert_eq!(s.feed(&second, 40), Step::Still);
         assert_eq!(s.height(), 40);
+    }
+
+    #[test]
+    fn a_frame_redrawn_with_slightly_different_shades_still_joins() {
+        // Rows far apart in colour, like text lines on a page.
+        let w = 40usize;
+        let doc: Vec<u8> = (0..220)
+            .flat_map(|y| {
+                (0..w).flat_map(move |x| [((y * 13) % 251) as u8, ((y * 7 + x * 3) % 251) as u8, ((y * 5) % 251) as u8, 0xFF])
+            })
+            .collect();
+        let frame = |from: usize| doc[from * w * 4..(from + 100) * w * 4].to_vec();
+        let mut s = Stitcher::new(w as i32);
+        assert_eq!(s.feed(&frame(0), 100), Step::Added(100));
+        // Scrolled 40 rows, every pixel nudged a shade or two as a fresh paint would.
+        let mut next = frame(40);
+        for (i, p) in next.chunks_exact_mut(4).enumerate() {
+            p[0] = p[0].wrapping_add((i % 3) as u8 + 1);
+            p[1] = p[1].wrapping_add(((i / 7) % 3) as u8 + 1);
+        }
+        assert_eq!(s.feed(&next, 100), Step::Added(40));
+        assert_eq!(s.height(), 140);
     }
 
     #[test]

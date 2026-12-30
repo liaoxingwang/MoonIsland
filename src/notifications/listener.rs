@@ -25,8 +25,6 @@ const POLL_MS: u64 = 1500;
 const UIA_POLL_MS: u64 = 1200;
 /// How many UIA-seen notifications to keep in the panel.
 const UIA_KEEP: usize = 50;
-/// How often the loop turns: WeChat popups last only a few seconds.
-const TICK_MS: u64 = 300;
 /// 100 ns ticks between 1601-01-01 and 1970-01-01.
 const EPOCH_DIFF_TICKS: i64 = 116_444_736_000_000_000;
 
@@ -69,15 +67,11 @@ impl Listener {
     pub fn start(tx: EventSender) -> Listener {
         let (cmd, rx) = channel();
         let refresh = cmd.clone();
-        // WeChat 4.x doesn't use Windows' notification centre: its popups are
-        // read by OCR on their own thread and arrive here as items.
-        let (wx_tx, wx_rx) = channel::<NotifItem>();
-        super::wechat::watch(wx_tx);
         let spawned = std::thread::Builder::new().name("notifications".into()).spawn(move || {
             unsafe {
                 let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             }
-            if let Err(e) = run(&tx, &rx, refresh, wx_rx) {
+            if let Err(e) = run(&tx, &rx, refresh) {
                 log::debug(&format!("notifications listener stopped: {e}"));
             }
         });
@@ -106,12 +100,12 @@ impl Drop for Listener {
     }
 }
 
-fn run(tx: &EventSender, rx: &Receiver<Cmd>, refresh: Sender<Cmd>, wx: Receiver<NotifItem>) -> windows::core::Result<()> {
+fn run(tx: &EventSender, rx: &Receiver<Cmd>, refresh: Sender<Cmd>) -> windows::core::Result<()> {
     let _ = &refresh;
     if !crate::system::notification_listener() {
         log::debug(&format!("notifications: listener unavailable on build {}, using UI Automation", crate::system::build()));
         tx.send(AppEvent::NotificationAccess(false));
-        pump(None, tx, rx, false, &wx);
+        serve_uia(tx, rx);
         return Ok(());
     }
     let l = match UserNotificationListener::Current() {
@@ -119,7 +113,7 @@ fn run(tx: &EventSender, rx: &Receiver<Cmd>, refresh: Sender<Cmd>, wx: Receiver<
         Err(e) => {
             log::debug(&format!("notifications: listener current failed, using UI Automation: {e}"));
             tx.send(AppEvent::NotificationAccess(false));
-            pump(None, tx, rx, false, &wx);
+            serve_uia(tx, rx);
             return Ok(());
         }
     };
@@ -129,14 +123,14 @@ fn run(tx: &EventSender, rx: &Receiver<Cmd>, refresh: Sender<Cmd>, wx: Receiver<
         Err(e) => {
             log::debug(&format!("notifications: asking for access failed, using UI Automation: {e}"));
             tx.send(AppEvent::NotificationAccess(false));
-            pump(None, tx, rx, false, &wx);
+            serve_uia(tx, rx);
             return Ok(());
         }
     };
     log::debug(&format!("notifications: access status = {status:?}"));
     if status != UserNotificationListenerAccessStatus::Allowed {
         tx.send(AppEvent::NotificationAccess(false));
-        pump(None, tx, rx, false, &wx);
+        serve_uia(tx, rx);
         return Ok(());
     }
     tx.send(AppEvent::NotificationAccess(true));
@@ -148,92 +142,89 @@ fn run(tx: &EventSender, rx: &Receiver<Cmd>, refresh: Sender<Cmd>, wx: Receiver<
     });
     let events = l.NotificationChanged(&handler);
     log::debug(&format!("notifications: change events = {}", events.is_ok()));
-    pump(Some(&l), tx, rx, events.is_ok(), &wx);
+    serve(&l, tx, rx, events.is_ok());
     if let Ok(token) = events {
         let _ = l.RemoveNotificationChanged(token);
     }
     Ok(())
 }
 
-/// One loop for both sources: the list Windows holds (the listener, or the
-/// UIA fallback when the broker refuses with 0x80040154) and the WeChat popups
-/// the OCR thread sends. Polling runs even with the island closed:
-/// notifications arrive while it is collapsed and a toast is gone in seconds.
-fn pump(l: Option<&UserNotificationListener>, tx: &EventSender, rx: &Receiver<Cmd>, events: bool, wx: &Receiver<NotifItem>) {
-    if l.is_some() {
-        log::debug(&format!("notifications: change events {}", if events { "on" } else { "off, polling" }));
-    }
+/// Keeps the UI's list up to date until the handle is dropped. Polling runs
+/// even with the island closed: notifications arrive while it is collapsed,
+/// and a toast is gone within seconds.
+fn serve(l: &UserNotificationListener, tx: &EventSender, rx: &Receiver<Cmd>, events: bool) {
+    log::debug(&format!("notifications: change events {}", if events { "on" } else { "off, polling" }));
     let mut last = 0u64;
-    // Windows' list; when `broken`, UIA toasts are merged into a history.
-    let mut win: Vec<NotifItem> = Vec::new();
-    let mut win_history: Vec<NotifItem> = Vec::new();
-    let mut wechat: Vec<NotifItem> = Vec::new();
+    let mut history: Vec<NotifItem> = Vec::new();
     // When the notification broker cannot unmarshal its WinRT interface
-    // (0x80040154), stop retrying it: UIA is the working path.
-    let mut broken = l.is_none();
-    let read_ms = if l.is_none() || events { UIA_POLL_MS } else { POLL_MS };
-    let every = ((read_ms + TICK_MS - 1) / TICK_MS).max(1);
-    let mut tick = every;
-    while let Some(cmd) = next(rx, Some(Duration::from_millis(TICK_MS))) {
+    // (0x80040154), stop retrying it on every tick: UIA is the working path.
+    let mut broken = false;
+    let mut send = |l: &UserNotificationListener, history: &mut Vec<NotifItem>, broken: &mut bool| {
+        let current = if *broken {
+            read_toasts_uia()
+        } else {
+            match read_all(l) {
+                Ok(items) => items,
+                Err(e) => {
+                    log::debug(&format!("notifications read failed, using UI Automation: {e}"));
+                    if e.code().0 == 0x8004_0154u32 as i32 {
+                        *broken = true;
+                    }
+                    read_toasts_uia()
+                }
+            }
+        };
+        if *broken {
+            merge_uia(history, current);
+        } else {
+            *history = current;
+        }
+        let h = digest(history);
+        if h != last {
+            last = h;
+            tx.send(AppEvent::Notifications(history.clone()));
+        }
+    };
+    send(l, &mut history, &mut broken);
+    let poll = Duration::from_millis(if events { UIA_POLL_MS } else { POLL_MS });
+    while let Some(cmd) = next(rx, Some(poll)) {
         match cmd {
             Cmd::Active(_) | Cmd::Refresh | Cmd::Stop => {}
             Cmd::Dismiss(id) => {
-                if wechat.iter().any(|i| i.id == id) {
-                    wechat.retain(|i| i.id != id);
-                } else if broken {
-                    win_history.retain(|i| i.id != id);
-                } else if let Some(l) = l
-                    && let Err(e) = l.RemoveNotification(id)
-                {
+                if broken {
+                    history.retain(|i| i.id != id);
+                } else if let Err(e) = l.RemoveNotification(id) {
                     log::debug(&format!("dismiss failed: {e}"));
                 }
-                tick = every;
             }
             Cmd::DismissAll => {
-                wechat.clear();
                 if broken {
-                    win_history.clear();
-                } else if let Some(l) = l
-                    && let Err(e) = l.ClearNotifications()
-                {
+                    history.clear();
+                } else if let Err(e) = l.ClearNotifications() {
                     log::debug(&format!("dismiss all failed: {e}"));
                 }
-                tick = every;
             }
         }
-        while let Ok(i) = wx.try_recv() {
-            wechat.insert(0, i);
+        send(l, &mut history, &mut broken);
+    }
+}
+
+/// Notifications without a package identity (Windows 10 1809–1909, or when
+/// the notification broker refuses access): read visible toasts periodically.
+fn serve_uia(tx: &EventSender, rx: &Receiver<Cmd>) {
+    let mut last = 0u64;
+    let mut history: Vec<NotifItem> = Vec::new();
+    while let Some(cmd) = next(rx, Some(Duration::from_millis(UIA_POLL_MS))) {
+        match cmd {
+            Cmd::Dismiss(id) => history.retain(|i| i.id != id),
+            Cmd::DismissAll => history.clear(),
+            Cmd::Active(_) | Cmd::Refresh | Cmd::Stop => {}
         }
-        wechat.truncate(super::wechat::KEEP);
-        if tick >= every {
-            tick = 0;
-            let current = match (l, broken) {
-                (Some(l), false) => match read_all(l) {
-                    Ok(items) => items,
-                    Err(e) => {
-                        log::debug(&format!("notifications read failed, using UI Automation: {e}"));
-                        if e.code().0 == 0x8004_0154u32 as i32 {
-                            broken = true;
-                        }
-                        read_toasts_uia()
-                    }
-                },
-                _ => read_toasts_uia(),
-            };
-            if broken {
-                merge_uia(&mut win_history, current);
-                win = win_history.clone();
-            } else {
-                win = current;
-            }
-        }
-        tick += 1;
-        let mut all = win.clone();
-        all.extend(wechat.iter().cloned());
-        let h = digest(&all);
+        merge_uia(&mut history, read_toasts_uia());
+        let h = digest(&history);
         if h != last {
             last = h;
-            tx.send(AppEvent::Notifications(all));
+            tx.send(AppEvent::Notifications(history.clone()));
         }
     }
 }

@@ -69,8 +69,9 @@ const LONG_NOTCHES: i32 = 1;
 const WHEEL_DELTA: i32 = 120;
 /// Polls in a row the picture must stay the same to count as come to rest.
 const LONG_CALM: u32 = 2;
-/// The longest to wait for a page to come to rest (about 1.5 s).
-const LONG_PATIENCE: u32 = 12;
+/// The longest to wait for a page to come to rest (about 2.4 s): smooth
+/// scrolling in some apps keeps moving for a while after the wheel.
+const LONG_PATIENCE: u32 = 20;
 /// Settled frames in a row that add nothing: the page is at its bottom.
 const LONG_STILL: u32 = 2;
 /// A guard against a page that never stops (an infinite feed).
@@ -126,6 +127,8 @@ struct Long {
     calm: u32,
     /// Polls since the last wheel turn: a stop to endless waiting.
     polls: u32,
+    /// How many more times a missing seam may be retried with a fresh frame.
+    retry: u8,
     /// When the overlay was cleared from the page.
     warmup: Instant,
     _hook: Option<KeyHook>,
@@ -679,6 +682,7 @@ fn handle(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
             last: first.px,
             calm: 0,
             polls: 0,
+            retry: 1,
             warmup: Instant::now(),
             _hook: None,
         });
@@ -738,6 +742,7 @@ fn handle(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
             match step {
                 Step::Added(n) => {
                     l.still = 0;
+                    l.retry = 1;
                     l.frames += 1;
                     let sel_h = l.sel.height().max(1) as usize;
                     // The new rows are how far the page moved. Adapt the step
@@ -765,6 +770,14 @@ fn handle(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
                     }
                 }
                 Step::Lost => {
+                    // 先重抓一次: 上一帧可能正好撞上动画、提示层或重绘到一半。
+                    if l.retry > 0 {
+                        l.retry -= 1;
+                        l.calm = 0;
+                        l.polls = 0;
+                        l.last = Vec::new();
+                        break 'tick;
+                    }
                     crate::log::debug(&format!("long screenshot: no seam after wheel at frame {} (notches {})", l.frames, l.notches));
                     finish = true;
                 }
